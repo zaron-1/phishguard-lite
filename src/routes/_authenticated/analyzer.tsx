@@ -75,14 +75,11 @@ function Analyzer() {
 
   const mutation = useMutation<AnalysisResult, Error, string>({
     mutationFn: (value) => analyze({ data: { url: value } }),
-    onSuccess: async (_res, value) => {
-      try {
-        await saveSearch({
-          data: { searchQuery: value, searchCategory: "url", searchResultsCount: 1 },
-        });
-      } catch {
-        /* history is best-effort */
-      }
+    onSuccess: (_res, value) => {
+      // Fire-and-forget: history save should never block the analysis response
+      saveSearch({
+        data: { searchQuery: value, searchCategory: "url", searchResultsCount: 1 },
+      }).catch(() => {/* history is best-effort */});
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["search-history"] });
       queryClient.invalidateQueries({ queryKey: ["user-dashboard"] });

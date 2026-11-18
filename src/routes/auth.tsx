@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { Loader2, AlertTriangle, ShieldCheck } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Loader2, AlertTriangle, Mail, ShieldCheck } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { ThemeToggle } from "@/components/theme-toggle";
 import logo from "@/assets/logo.png";
 
@@ -11,9 +12,9 @@ export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
       { title: "Sign in — PhishGuard Lite" },
-      { name: "description", content: "Sign in to PhishGuard Lite in one click with your Google account." },
+      { name: "description", content: "Sign in to PhishGuard Lite with Google or a secure email magic link." },
       { property: "og:title", content: "Sign in — PhishGuard Lite" },
-      { property: "og:description", content: "One-click Google sign-in. No email codes, and you stay signed in." },
+      { property: "og:description", content: "Passwordless sign-in with Google or a secure email link." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -21,6 +22,24 @@ export const Route = createFileRoute("/auth")({
   ssr: false,
   component: AuthPage,
 });
+
+const LOVABLE_HOSTS = [
+  "lovable.app",
+  "lovableproject.com",
+  "lovableproject-dev.com",
+  "gpt-eng.com",
+  "gptengineer.run",
+];
+
+function isLovableHosted() {
+  const host = window.location.hostname;
+  return LOVABLE_HOSTS.some((zone) => host === zone || host.endsWith(`.${zone}`));
+}
+
+function isLocalHost() {
+  const host = window.location.hostname;
+  return host === "localhost" || host === "127.0.0.1";
+}
 
 function GoogleMark() {
   return (
@@ -34,7 +53,11 @@ function GoogleMark() {
 }
 
 function AuthPage() {
-  const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [emailLoading, setEmailLoading] = useState(false);
+  const [localLoading, setLocalLoading] = useState(false);
+  const [email, setEmail] = useState("");
+  const [sentTo, setSentTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -45,22 +68,130 @@ function AuthPage() {
 
   async function signInWithGoogle() {
     setError(null);
-    setLoading(true);
+    setGoogleLoading(true);
     try {
-      const result = await lovable.auth.signInWithOAuth("google", {
-        redirect_uri: `${window.location.origin}/auth/callback`,
-        extraParams: { prompt: "select_account" },
-      });
-      if (result.error) {
-        setError("Could not sign in with Google. Please try again.");
-        setLoading(false);
+      // Lovable's broker only exists at /~oauth/initiate on Lovable-hosted
+      // domains. Everywhere else (localhost, Cloudflare, custom domains)
+      // go straight to Supabase so sign-in doesn't land on a 404.
+      if (isLovableHosted()) {
+        const result = await lovable.auth.signInWithOAuth("google", {
+          redirect_uri: `${window.location.origin}/auth/callback`,
+          extraParams: { prompt: "select_account" },
+        });
+        if (result.error) {
+          setError("Could not sign in with Google. Please try again.");
+          setGoogleLoading(false);
+          return;
+        }
+        if (result.redirected) return;
+        window.location.replace("/dashboard");
         return;
       }
-      if (result.redirected) return;
-      window.location.replace("/dashboard");
+
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback`,
+          queryParams: { prompt: "select_account" },
+        },
+      });
+      if (!error) return;
+
+      const notConfigured =
+        error.message.includes("provider is not enabled") ||
+        error.message.includes("missing OAuth secret");
+      setError(
+        notConfigured
+          ? "Google sign-in isn't configured for this environment yet. Use the email link instead."
+          : "Could not sign in with Google. Please try again.",
+      );
+      setGoogleLoading(false);
     } catch {
       setError("Could not sign in with Google. Please try again.");
-      setLoading(false);
+      setGoogleLoading(false);
+    }
+  }
+
+  function emailErrorMessage(message: string) {
+    const lower = message.toLowerCase();
+    if (lower.includes("rate limit")) {
+      return "Too many sign-in emails were sent. Wait a few minutes, then try again.";
+    }
+    if (lower.includes("not authorized")) {
+      return "The Supabase email service can't send to this address yet. Configure SMTP in Supabase, or use Google sign-in.";
+    }
+    if (lower.includes("without a link") || lower.includes("no link")) {
+      return "The Supabase email template is empty, so the message has no sign-in link. Use the local dev sign-in below, or fix the Magic Link template in Supabase.";
+    }
+    return message || "Could not send the sign-in link. Please try again.";
+  }
+
+  async function signInWithEmail(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const address = email.trim();
+    if (!address) return;
+
+    setError(null);
+    setSentTo(null);
+    setEmailLoading(true);
+    try {
+      const { error } = await supabase.auth.signInWithOtp({
+        email: address,
+        options: {
+          emailRedirectTo: `${window.location.origin}/auth/callback`,
+          shouldCreateUser: true,
+        },
+      });
+      if (error) {
+        setError(emailErrorMessage(error.message));
+        return;
+      }
+      setSentTo(address);
+    } catch {
+      setError("Could not send the sign-in link. Please try again.");
+    } finally {
+      setEmailLoading(false);
+    }
+  }
+
+  async function signInLocally() {
+    const address = email.trim();
+    if (!address) {
+      setError("Enter your email first, then use local sign-in.");
+      return;
+    }
+
+    setError(null);
+    setSentTo(null);
+    setLocalLoading(true);
+    try {
+      const response = await fetch("/api/dev-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: address }),
+      });
+      const body = (await response.json().catch(() => ({}))) as {
+        token_hash?: string;
+        type?: "magiclink" | "invite";
+        error?: string;
+      };
+      if (!response.ok || !body.token_hash || !body.type) {
+        throw new Error(body.error ?? "Local sign-in failed");
+      }
+
+      const { error } = await supabase.auth.verifyOtp({
+        token_hash: body.token_hash,
+        type: body.type,
+      });
+      if (error) throw error;
+
+      window.location.replace("/dashboard");
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "Local sign-in failed",
+      );
+    } finally {
+      setLocalLoading(false);
     }
   }
 
@@ -82,19 +213,63 @@ function AuthPage() {
           <p className="mt-1 text-sm text-muted-foreground">Welcome back — sign in to continue</p>
         </div>
 
-        <Button
-          onClick={signInWithGoogle}
-          disabled={loading}
-          variant="outline"
-          className="h-12 w-full gap-3 text-base font-medium"
-        >
-          {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <GoogleMark />}
-          {loading ? "Opening Google…" : "Sign in with Google"}
-        </Button>
+        <form onSubmit={signInWithEmail} className="space-y-3">
+          <label htmlFor="email" className="sr-only">
+            Email address
+          </label>
+          <Input
+            id="email"
+            type="email"
+            autoComplete="email"
+            inputMode="email"
+            placeholder="you@example.com"
+            value={email}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              if (error) setError(null);
+              if (sentTo) setSentTo(null);
+            }}
+            disabled={emailLoading}
+            className="h-11"
+            required
+          />
+          <Button
+            type="submit"
+            disabled={emailLoading || !email.trim()}
+            className="h-11 w-full gap-2"
+          >
+            {emailLoading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Mail className="h-4 w-4" />
+            )}
+            {emailLoading ? "Sending link…" : "Email me a sign-in link"}
+          </Button>
+        </form>
 
-        <p className="mt-3 text-center text-sm text-muted-foreground">
-          Skip the email codes. One click, you're in — and you'll stay logged in.
-        </p>
+        {isLocalHost() && (
+          <button
+            type="button"
+            onClick={signInLocally}
+            disabled={localLoading || !email.trim()}
+            className="mt-3 w-full text-center text-xs font-medium text-primary underline underline-offset-4 disabled:opacity-50"
+          >
+            {localLoading
+              ? "Signing you in…"
+              : "Skip email — sign in locally (dev)"}
+          </button>
+        )}
+
+        {sentTo && (
+          <div className="mt-4 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm">
+            <p className="font-medium text-foreground">Check your inbox</p>
+            <p className="mt-1 text-muted-foreground">
+              We sent a sign-in link to{" "}
+              <span className="font-medium text-foreground">{sentTo}</span>. Click it to
+              continue. Check spam if it doesn't arrive.
+            </p>
+          </div>
+        )}
 
         {error && (
           <p className="mt-4 flex items-start gap-2 text-sm text-destructive">
@@ -102,8 +277,26 @@ function AuthPage() {
           </p>
         )}
 
+        <div className="my-5 flex items-center gap-3">
+          <span className="h-px flex-1 bg-border" />
+          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            or
+          </span>
+          <span className="h-px flex-1 bg-border" />
+        </div>
+
+        <Button
+          onClick={signInWithGoogle}
+          disabled={googleLoading}
+          variant="outline"
+          className="h-12 w-full gap-3 text-base font-medium"
+        >
+          {googleLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : <GoogleMark />}
+          {googleLoading ? "Opening Google…" : "Continue with Google"}
+        </Button>
+
         <p className="mt-6 flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground">
-          <ShieldCheck className="h-3.5 w-3.5" /> Secured by Google — we never see your password.
+          <ShieldCheck className="h-3.5 w-3.5" /> Passwordless sign-in — we never see your password.
         </p>
       </div>
     </div>

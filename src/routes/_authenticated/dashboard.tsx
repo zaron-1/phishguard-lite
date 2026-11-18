@@ -1,7 +1,18 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
-import { User, History, ShieldCheck, Activity, Loader2 } from "lucide-react";
+import {
+  User,
+  History,
+  ShieldCheck,
+  Activity,
+  Clock,
+  RefreshCw,
+  CheckCircle2,
+  Plus,
+  KeyRound,
+  School,
+} from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +40,16 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
 });
 
+function profileCompletion(p: { displayName?: string | null; email?: string | null; phone?: string | null; bio?: string | null }): string {
+  let filled = 0;
+  const total = 4;
+  if (p.displayName) filled++;
+  if (p.email) filled++;
+  if (p.phone) filled++;
+  if (p.bio) filled++;
+  return `${Math.round((filled / total) * 100)}%`;
+}
+
 function Dashboard() {
   const fetchDashboard = useServerFn(getUserDashboard);
   const { data, isLoading } = useQuery({
@@ -36,35 +57,89 @@ function Dashboard() {
     queryFn: () => fetchDashboard(),
   });
 
+  const profile = data?.profile ?? {};
+  const recentSearches = data?.recentSearches ?? [];
+
   const stats = [
-    { label: "Account status", value: data?.profile?.status ?? "—", icon: ShieldCheck },
-    { label: "Searches saved", value: data?.searchCount ?? 0, icon: History },
-    { label: "Recent activity", value: data?.recentSearches.length ?? 0, icon: Activity },
-    { label: "Profile", value: data?.profile?.displayName ?? "—", icon: User },
+    {
+      label: "Account status",
+      value: profile.status ?? "—",
+      icon: ShieldCheck,
+      color: "text-emerald-400",
+      accent: "border-emerald-500/30",
+    },
+    {
+      label: "Searches saved",
+      value: data?.searchCount ?? 0,
+      icon: History,
+      color: "text-cyan-400",
+      accent: "border-cyan-500/30",
+    },
+    {
+      label: "Recent activity",
+      value: data?.recentSearches.length ?? 0,
+      icon: Activity,
+      color: "text-violet-400",
+      accent: "border-violet-500/30",
+    },
+    {
+      label: "Profile complete",
+      value: profileCompletion(profile),
+      icon: CheckCircle2,
+      color: "text-amber-400",
+      accent: "border-amber-500/30",
+    },
   ];
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">
-          Welcome back{data?.profile?.displayName ? `, ${data.profile.displayName}` : ""}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Your personal dashboard and activity overview.
-        </p>
+    <div className="mx-auto space-y-8">
+      {/* Hero header */}
+      <div className="fintech-card glow-panel p-6 md:p-8 mb-4">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div>
+            <h1 className="text-2xl md:text-3xl font-bold text-fintech-gradient tracking-tight">
+              Welcome back{profile.displayName ? `, ${profile.displayName}` : ""}
+            </h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Your security overview at a glance.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="w-full sm:w-auto bg-card border border-border hover:bg-accent"
+            >
+              <Link to="/analyzer">
+                <ShieldCheck className="mr-2 h-4 w-4" /> Run scan
+              </Link>
+            </Button>
+            <Button
+              variant="default"
+              size="sm"
+              className="w-full sm:w-auto bg-primary text-primary-foreground hover:bg-primary/90 shadow-md glow-panel"
+            >
+              <Plus className="mr-2 h-4 w-4" /> New action
+            </Button>
+          </div>
+        </div>
       </div>
 
+      {/* Stat cards — single column mobile, grid desktop */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {stats.map(({ label, value, icon: Icon }) => (
-          <Card key={label}>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">{label}</CardTitle>
-              <Icon className="h-4 w-4 text-primary" />
+        {stats.map(({ label, value, icon: Icon, color, accent }) => (
+          <Card key={label} className={`fintech-card p-5 ${accent}`}>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1">
+              <CardTitle className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                {label}
+              </CardTitle>
+              <Icon className={`h-5 w-5 shrink-0 ${color}`} />
             </CardHeader>
             <CardContent>
-              <div className="truncate text-2xl font-bold">
+              <div className="truncate text-3xl font-bold">
                 {isLoading ? (
-                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                  <div className="h-8 w-20 bg-muted rounded animate-pulse" />
                 ) : (
                   value
                 )}
@@ -74,60 +149,135 @@ function Dashboard() {
         ))}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-lg">Profile summary</CardTitle>
-            <Button asChild size="sm" variant="outline">
-              <Link to="/profile">Edit</Link>
-            </Button>
+      {/* Quick actions grid */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <Card className="fintech-card p-5">
+          <CardHeader>
+            <CardTitle className="font-bold">Phishing Analyzer</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <Row label="Name" value={data?.profile?.displayName} />
-            <Row label="Email" value={data?.profile?.email} />
-            <Row label="Phone" value={data?.profile?.phone} />
-            <Row label="Bio" value={data?.profile?.bio} />
+          <CardContent className="pt-2">
+            <p className="text-sm text-muted-foreground mb-4">
+              Scan URLs and emails for phishing threats in real time.
+            </p>
+            <Button
+              asChild
+              variant="outline"
+              className="w-full py-3 bg-card border border-border hover:bg-accent"
+            >
+              <Link to="/analyzer">
+                <ShieldCheck className="mr-2 h-4 w-4" /> Open analyzer
+              </Link>
+            </Button>
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-lg">Recent searches</CardTitle>
-            <Button asChild size="sm" variant="outline">
-              <Link to="/search-history">View all</Link>
-            </Button>
+        <Card className="fintech-card p-5">
+          <CardHeader>
+            <CardTitle className="font-bold">Password Vault</CardTitle>
           </CardHeader>
-          <CardContent>
-            {isLoading ? (
-              <div className="flex justify-center py-6">
-                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-              </div>
-            ) : data && data.recentSearches.length > 0 ? (
-              <ul className="divide-y">
-                {data.recentSearches.map((s) => (
-                  <li key={s.id} className="flex items-center justify-between gap-3 py-2">
-                    <span className="truncate text-sm" title={s.searchQuery}>
-                      {s.searchQuery}
-                    </span>
-                    {s.searchCategory && <Badge variant="secondary">{s.searchCategory}</Badge>}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="py-6 text-center text-sm text-muted-foreground">No searches yet.</p>
-            )}
+          <CardContent className="pt-2">
+            <p className="text-sm text-muted-foreground mb-4">
+              Store and manage your credentials securely.
+            </p>
+            <Button
+              asChild
+              variant="outline"
+              className="w-full py-3 bg-card border border-border hover:bg-accent"
+            >
+              <Link to="/vault">
+                <KeyRound className="mr-2 h-4 w-4" /> Open vault
+              </Link>
+            </Button>
+          </CardContent>
+        </Card>
+
+        <Card className="fintech-card p-5">
+          <CardHeader>
+            <CardTitle className="font-bold">Cyber Academy</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-2">
+            <p className="text-sm text-muted-foreground mb-4">
+              Learn to spot phishing with interactive lessons.
+            </p>
+            <Button
+              asChild
+              variant="outline"
+              className="w-full py-3 bg-card border border-border hover:bg-accent"
+            >
+              <Link to="/academy">
+                <School className="mr-2 h-4 w-4" /> Start learning
+              </Link>
+            </Button>
           </CardContent>
         </Card>
       </div>
-    </div>
-  );
-}
 
-function Row({ label, value }: { label: string; value?: string | null }) {
-  return (
-    <div className="flex justify-between gap-3">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="truncate text-right font-medium">{value || "—"}</span>
+      {/* Recent activity */}
+      <Card className="fintech-card p-6 md:p-8">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+          <div>
+            <CardTitle className="font-bold">Recent activity</CardTitle>
+            <p className="text-xs text-muted-foreground">
+              Latest scans and searches.
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {}}
+            disabled
+            className="bg-card border border-border hover:bg-accent"
+          >
+            <RefreshCw className="mr-2 h-4 w-4" /> Refresh
+          </Button>
+        </CardHeader>
+        <CardContent>
+          {isLoading ? (
+            <div className="flex flex-col gap-3 py-4">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="flex items-center gap-3 animate-pulse">
+                  <div className="h-3 w-12 bg-muted rounded" />
+                  <div className="h-3 w-24 bg-muted rounded" />
+                </div>
+              ))}
+            </div>
+          ) : recentSearches.length > 0 ? (
+            <ul className="divide-y divide-border">
+              {recentSearches.map((s) => (
+                <li key={s.id} className="flex items-center justify-between gap-3 py-3">
+                  <div className="flex items-center gap-3">
+                    <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center">
+                      <Clock className="h-4 w-4 text-primary" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold truncate" title={s.searchQuery}>
+                        {s.searchQuery}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {new Date(s.searchedAt ?? Date.now()).toLocaleDateString()}
+                      </p>
+                    </div>
+                  </div>
+                  <Badge variant="secondary">{s.searchCategory ?? "general"}</Badge>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="flex flex-col items-center justify-center py-8 text-center">
+              <Activity className="h-8 w-8 text-muted-foreground mb-3 opacity-50" />
+              <p className="text-sm text-muted-foreground">No recent activity yet.</p>
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="mt-3 bg-card border border-border hover:bg-accent"
+              >
+                <Link to="/analyzer">Run your first scan</Link>
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

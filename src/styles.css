@@ -10,6 +10,7 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: calc(var(--radius) + 8px);
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -35,12 +36,6 @@
   --color-ring: var(--ring);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -51,99 +46,137 @@
   --color-rose: var(--rose);
   --color-cyan: var(--cyan);
   --color-emerald: var(--emerald);
+  --color-green: var(--green);
 }
 
 :root {
-  --radius: 0.75rem;
-  --background: oklch(0.98 0.005 220);
-  --foreground: oklch(0.18 0.03 240);
+  --radius: 1rem;
+
+  /* LIGHT MODE — crisp white base */
+  --background: oklch(0.99 0.01 220);
+  --foreground: oklch(0.14 0.02 255);
+
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.18 0.03 240);
+  --card-foreground: oklch(0.14 0.02 255);
+
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.18 0.03 240);
-  --primary: oklch(0.62 0.15 195);
+  --popover-foreground: oklch(0.14 0.02 255);
+
+  /* Bold fintech green — the brand heart */
+  --primary: oklch(0.60 0.18 158);
   --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.95 0.01 220);
+  --primary-glow: 0 0 30px oklch(0.60 0.18 158 / 0.25);
+
+  --secondary: oklch(0.93 0.02 220);
   --secondary-foreground: oklch(0.25 0.03 240);
-  --muted: oklch(0.95 0.01 220);
-  --muted-foreground: oklch(0.5 0.02 240);
-  --accent: oklch(0.93 0.04 195);
+
+  --muted: oklch(0.93 0.02 220);
+  --muted-foreground: oklch(0.55 0.02 240);
+
+  --accent: oklch(0.90 0.04 195);
   --accent-foreground: oklch(0.25 0.05 200);
+
   --destructive: oklch(0.58 0.22 25);
   --destructive-foreground: oklch(0.99 0 0);
-  --success: oklch(0.6 0.16 150);
+
+  /* Bold accent greens for status & CTAs */
+  --success: oklch(0.65 0.18 152);
   --success-foreground: oklch(0.99 0 0);
   --warning: oklch(0.72 0.16 70);
-  --warning-foreground: oklch(0.2 0.03 60);
-  --border: oklch(0.9 0.01 220);
-  --input: oklch(0.9 0.01 220);
-  --ring: oklch(0.62 0.15 195);
-  --chart-1: oklch(0.62 0.15 195);
-  --chart-2: oklch(0.6 0.16 150);
-  --chart-3: oklch(0.72 0.16 70);
+  --warning-foreground: oklch(0.20 0.03 60);
+
+  --border: oklch(0.88 0.02 220);
+  --input: oklch(0.93 0.02 220);
+  --ring: oklch(0.60 0.18 158);
+
+  --chart-1: oklch(0.60 0.18 158);
+  --chart-2: oklch(0.65 0.18 152);
+  --chart-3: oklch(0.72 0.16 75);
   --chart-4: oklch(0.58 0.22 25);
-  --chart-5: oklch(0.55 0.18 280);
-  --violet: oklch(0.62 0.22 290);
+  --chart-5: oklch(0.55 0.18 285);
+
+  --violet: oklch(0.62 0.20 290);
   --amber: oklch(0.75 0.18 80);
   --rose: oklch(0.65 0.22 15);
   --cyan: oklch(0.75 0.15 195);
-  --emerald: oklch(0.7 0.18 155);
-  --sidebar: oklch(0.99 0.003 220);
-  --sidebar-foreground: oklch(0.18 0.03 240);
-  --sidebar-primary: oklch(0.62 0.15 195);
+  --emerald: oklch(0.70 0.18 155);
+
+  --sidebar: oklch(0.98 0.01 220);
+  --sidebar-foreground: oklch(0.14 0.02 255);
+  --sidebar-primary: oklch(0.60 0.18 158);
   --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.95 0.01 220);
+  --sidebar-accent: oklch(0.93 0.02 220);
   --sidebar-accent-foreground: oklch(0.25 0.03 240);
-  --sidebar-border: oklch(0.9 0.01 220);
-  --sidebar-ring: oklch(0.62 0.15 195);
-  --gradient-cyber: linear-gradient(135deg, oklch(0.62 0.15 195), oklch(0.55 0.18 280));
-  --glow-primary: 0 0 30px oklch(0.62 0.15 195 / 0.35);
+  --sidebar-border: oklch(0.88 0.02 220);
+  --sidebar-ring: oklch(0.60 0.18 158);
+
+  --gradient-fintech: linear-gradient(135deg, oklch(0.60 0.18 158), oklch(0.75 0.15 195));
+  --gradient-glow: radial-gradient(circle at 50% 0%, oklch(0.60 0.18 158 / 0.15), transparent 60%);
+  --glow-primary: 0 0 30px oklch(0.60 0.18 158 / 0.25);
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
 }
 
 .dark {
-  --background: oklch(0.16 0.02 250);
-  --foreground: oklch(0.95 0.01 220);
-  --card: oklch(0.21 0.025 250);
-  --card-foreground: oklch(0.95 0.01 220);
-  --popover: oklch(0.21 0.025 250);
-  --popover-foreground: oklch(0.95 0.01 220);
-  --primary: oklch(0.78 0.16 185);
-  --primary-foreground: oklch(0.14 0.03 250);
-  --secondary: oklch(0.27 0.03 250);
-  --secondary-foreground: oklch(0.95 0.01 220);
-  --muted: oklch(0.27 0.03 250);
-  --muted-foreground: oklch(0.68 0.02 230);
-  --accent: oklch(0.3 0.05 195);
-  --accent-foreground: oklch(0.92 0.03 190);
+  /* DARK MODE — deep fintech base */
+  --background: oklch(0.12 0.012 255);
+  --foreground: oklch(0.99 0.01 220);
+
+  --card: oklch(0.18 0.015 255);
+  --card-foreground: oklch(0.99 0.01 220);
+
+  --popover: oklch(0.18 0.015 255);
+  --popover-foreground: oklch(0.99 0.01 220);
+
+  --primary: oklch(0.80 0.22 158);
+  --primary-foreground: oklch(0.12 0.02 255);
+  --primary-glow: 0 0 40px oklch(0.80 0.22 158 / 0.45);
+
+  --secondary: oklch(0.24 0.02 255);
+  --secondary-foreground: oklch(0.96 0.01 220);
+
+  --muted: oklch(0.22 0.015 255);
+  --muted-foreground: oklch(0.72 0.02 230);
+
+  --accent: oklch(0.28 0.02 255);
+  --accent-foreground: oklch(0.94 0.03 190);
+
   --destructive: oklch(0.65 0.22 25);
   --destructive-foreground: oklch(0.99 0 0);
-  --success: oklch(0.72 0.17 155);
-  --success-foreground: oklch(0.14 0.03 250);
-  --warning: oklch(0.8 0.16 75);
+
+  --success: oklch(0.82 0.22 152);
+  --success-foreground: oklch(0.12 0.02 255);
+  --warning: oklch(0.82 0.18 72);
   --warning-foreground: oklch(0.18 0.03 60);
-  --border: oklch(0.3 0.02 250);
-  --input: oklch(0.3 0.02 250);
-  --ring: oklch(0.78 0.16 185);
-  --chart-1: oklch(0.78 0.16 185);
-  --chart-2: oklch(0.72 0.17 155);
-  --chart-3: oklch(0.8 0.16 75);
-  --chart-4: oklch(0.65 0.22 25);
-  --chart-5: oklch(0.65 0.18 285);
-  --violet: oklch(0.7 0.2 290);
-  --amber: oklch(0.8 0.16 80);
-  --rose: oklch(0.7 0.2 15);
-  --cyan: oklch(0.8 0.14 195);
-  --emerald: oklch(0.75 0.16 155);
-  --sidebar: oklch(0.19 0.025 250);
-  --sidebar-foreground: oklch(0.95 0.01 220);
-  --sidebar-primary: oklch(0.78 0.16 185);
-  --sidebar-primary-foreground: oklch(0.14 0.03 250);
-  --sidebar-accent: oklch(0.27 0.03 250);
-  --sidebar-accent-foreground: oklch(0.95 0.01 220);
-  --sidebar-border: oklch(0.3 0.02 250);
-  --sidebar-ring: oklch(0.78 0.16 185);
-  --gradient-cyber: linear-gradient(135deg, oklch(0.78 0.16 185), oklch(0.65 0.18 285));
-  --glow-primary: 0 0 40px oklch(0.78 0.16 185 / 0.4);
+
+  --border: oklch(0.35 0.02 255 / 0.7);
+  --input: oklch(0.26 0.02 255);
+  --ring: oklch(0.80 0.22 158);
+
+  --chart-1: oklch(0.80 0.22 158);
+  --chart-2: oklch(0.82 0.22 152);
+  --chart-3: oklch(0.85 0.16 75);
+  --chart-4: oklch(0.68 0.22 25);
+  --chart-5: oklch(0.68 0.18 285);
+
+  --violet: oklch(0.75 0.20 290);
+  --amber: oklch(0.82 0.18 80);
+  --rose: oklch(0.72 0.20 15);
+  --cyan: oklch(0.82 0.15 195);
+  --emerald: oklch(0.78 0.18 155);
+
+  --sidebar: oklch(0.15 0.015 255);
+  --sidebar-foreground: oklch(0.97 0.01 220);
+  --sidebar-primary: oklch(0.80 0.22 158);
+  --sidebar-primary-foreground: oklch(0.12 0.02 255);
+  --sidebar-accent: oklch(0.24 0.02 255);
+  --sidebar-accent-foreground: oklch(0.96 0.01 220);
+  --sidebar-border: oklch(0.35 0.02 255 / 0.7);
+  --sidebar-ring: oklch(0.80 0.22 158);
+
+  --gradient-fintech: linear-gradient(135deg, oklch(0.80 0.22 158), oklch(0.82 0.15 195));
+  --gradient-glow: radial-gradient(circle at 50% 0%, oklch(0.80 0.22 158 / 0.3), transparent 60%);
+  --glow-primary: 0 0 50px oklch(0.80 0.22 158 / 0.5);
 }
 
 @layer base {
@@ -153,203 +186,98 @@
   html {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
+    font-family: var(--font-sans);
+    font-weight: 600;
     -webkit-tap-highlight-color: transparent;
     overflow-x: clip;
     word-wrap: break-word;
     overflow-wrap: break-word;
+    line-height: 1.5;
   }
-  /* Prevent iOS Safari from auto-zooming on focused inputs (needs >=16px) */
+  /* Inclusive focus-visible for keyboard users */
+  :focus-visible {
+    outline: 3px solid var(--color-ring);
+    outline-offset: 3px;
+    border-radius: var(--radius-md);
+  }
+  /* Prevent iOS Safari auto-zoom on focused inputs (>=16px) */
   @media (max-width: 767px) {
-    input, select, textarea {
+    input,
+    select,
+    textarea {
       font-size: 16px;
     }
   }
+  /* Larger touch targets for mobile inclusivity */
+  button,
+  [role="button"],
+  a {
+    min-height: 48px;
+    min-width: 48px;
+  }
 }
 
-@utility cyber-gradient {
-  background-image: var(--gradient-cyber);
-}
-@utility text-cyber-gradient {
-  background-image: var(--gradient-cyber);
-  background-clip: text;
-  -webkit-background-clip: text;
-  color: transparent;
-}
-@utility glow {
-  box-shadow: var(--glow-primary);
-}
-
-/* Landing page: bold pop gradient text */
-.text-pop-gradient {
-  background-image: linear-gradient(100deg, #06b6d4 0%, #7c3aed 38%, #ec4899 68%, #f59e0b 100%);
-  background-size: 220% 220%;
+/* Utility: bold fintech gradient text */
+@utility text-fintech-gradient {
+  background-image: var(--gradient-fintech);
   background-clip: text;
   -webkit-background-clip: text;
   color: transparent;
 }
 
-.animate-gradient-pan {
-  animation: gradient-pan 7s ease-in-out infinite;
+/* Utility: soft glow backdrop */
+@utility glow-panel {
+  box-shadow: var(--glow-primary), inset 0 0 0 1px oklch(0.35 0.02 255 / 0.25);
 }
 
-/* Landing page: soft dotted backdrop */
-.bg-dot-grid {
-  background-image: radial-gradient(currentColor 1px, transparent 1px);
-  background-size: 24px 24px;
-}
-
-/* Landing page: seamless feature marquee */
-@keyframes marquee-x {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
-}
-.animate-marquee {
-  animation: marquee-x 34s linear infinite;
-}
-.marquee-fade {
-  mask-image: linear-gradient(90deg, transparent, black 6%, black 94%, transparent);
-}
-
-@keyframes blob-float {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  33% { transform: translate(40px, -50px) scale(1.12); }
-  66% { transform: translate(-30px, 40px) scale(0.92); }
-}
-
-.animate-blob {
-  animation: blob-float 18s ease-in-out infinite;
-}
-.animate-blob-slow {
-  animation: blob-float 26s ease-in-out infinite;
-}
-
-/* Fanciful headline animations */
-@keyframes word-rise {
-  0% { opacity: 0; transform: translateY(28px) rotate(2deg); filter: blur(6px); }
-  100% { opacity: 1; transform: translateY(0) rotate(0); filter: blur(0); }
-}
-@keyframes gradient-pan {
-  0%, 100% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-}
-@keyframes soft-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-6px); }
-}
-@keyframes shimmer-sweep {
-  0% { transform: translateX(-120%) skewX(-18deg); opacity: 0; }
-  40% { opacity: 0.7; }
-  100% { transform: translateX(220%) skewX(-18deg); opacity: 0; }
-}
-
-.animate-word {
-  display: inline-block;
-  opacity: 0;
-  animation: word-rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
-}
-
-.headline-float {
-  animation: soft-float 5s ease-in-out infinite;
-  animation-delay: 1.4s;
-}
-
-.text-cyber-animated {
-  background-image: var(--gradient-cyber);
-  background-size: 220% 220%;
-  background-clip: text;
-  -webkit-background-clip: text;
-  color: transparent;
-  animation: gradient-pan 5s ease-in-out infinite;
-}
-
-.shimmer-word {
+/* Utility: card border + subtle inner glow */
+@utility fintech-card {
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
   position: relative;
-  display: inline-block;
   overflow: hidden;
 }
-.shimmer-word::after {
+.fintech-card::before {
   content: "";
   position: absolute;
   inset: 0;
   background: linear-gradient(
-    90deg,
-    transparent,
-    color-mix(in oklab, var(--primary) 55%, white) 50%,
-    transparent
+    135deg,
+    oklch(0.80 0.22 158 / 0.06) 0%,
+    oklch(0.82 0.15 195 / 0.03) 40%,
+    transparent 100%
   );
-  mix-blend-mode: screen;
-  animation: shimmer-sweep 3.6s ease-in-out infinite;
-  animation-delay: 1.8s;
+  opacity: 0;
+  transition: opacity 0.3s ease;
   pointer-events: none;
 }
-
-/* Fanciful animated background: glow particles + shimmer lines */
-@keyframes particle-rise {
-  0% { transform: translateY(0) translateX(0); opacity: 0; }
-  10% { opacity: var(--p-opacity, 0.6); }
-  90% { opacity: var(--p-opacity, 0.6); }
-  100% { transform: translateY(-120vh) translateX(var(--p-drift, 20px)); opacity: 0; }
-}
-@keyframes line-sweep {
-  0% { transform: translateX(-30%); opacity: 0; }
-  50% { opacity: 0.5; }
-  100% { transform: translateX(130%); opacity: 0; }
+.fintech-card:hover::before,
+.fintech-card:focus-within::before {
+  opacity: 1;
 }
 
-.fx-particle {
-  position: absolute;
-  bottom: -10px;
-  border-radius: 9999px;
-  background: radial-gradient(
-    circle,
-    color-mix(in oklab, var(--primary) 85%, white) 0%,
-    color-mix(in oklab, var(--primary) 40%, transparent) 60%,
-    transparent 70%
-  );
-  will-change: transform, opacity;
-  animation: particle-rise var(--p-duration, 16s) linear infinite;
-  animation-delay: var(--p-delay, 0s);
+/* PWA mobile-safe area support */
+@utility safe-area-pad {
+  padding-left: max(env(safe-area-inset-left), 1rem);
+  padding-right: max(env(safe-area-inset-right), 1rem);
+  padding-bottom: max(env(safe-area-inset-bottom), 1rem);
 }
 
-.fx-line {
-  position: absolute;
-  height: 1px;
-  width: 40%;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    color-mix(in oklab, var(--primary) 60%, transparent),
-    transparent
-  );
-  will-change: transform, opacity;
-  animation: line-sweep var(--l-duration, 9s) ease-in-out infinite;
-  animation-delay: var(--l-delay, 0s);
-}
-
+/* Reduced motion respect */
 @media (prefers-reduced-motion: reduce) {
-  .animate-blob,
-  .animate-blob-slow {
-    animation: none;
-  }
-  .animate-word,
-  .headline-float,
-  .text-cyber-animated,
-  .shimmer-word::after {
-    animation: none;
-    opacity: 1;
-  }
-  .fx-particle,
-  .fx-line {
-    display: none;
-  }
-  .animate-marquee,
-  .animate-gradient-pan {
-    animation: none;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
-
-

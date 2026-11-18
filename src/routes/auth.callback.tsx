@@ -7,9 +7,9 @@ export const Route = createFileRoute("/auth/callback")({
   head: () => ({
     meta: [
       { title: "Signing you in — PhishGuard Lite" },
-      { name: "description", content: "Completing your secure Google sign-in to PhishGuard Lite." },
+      { name: "description", content: "Completing your secure sign-in to PhishGuard Lite." },
       { property: "og:title", content: "Signing you in — PhishGuard Lite" },
-      { property: "og:description", content: "Completing your secure Google sign-in to PhishGuard Lite." },
+      { property: "og:description", content: "Completing your secure sign-in to PhishGuard Lite." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],

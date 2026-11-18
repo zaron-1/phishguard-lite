@@ -1,5 +1,5 @@
 import { generateText } from "ai";
-import { createLovableAiGatewayProvider } from "@/lib/ai-gateway.server";
+import { createAiProvider, getAiConfig } from "@/lib/ai-gateway.server";
 import { courseLessons, getLessonRef, getCourse, type LessonRef } from "./catalog";
 
 export interface GlossaryTerm {
@@ -62,20 +62,13 @@ function asStringArray(v: unknown, max = 12): string[] {
     : [];
 }
 
-export function requireApiKey() {
-  const key = process.env.LOVABLE_API_KEY;
-  if (!key) throw new Error("The Academy AI service is not configured.");
-  return key;
-}
-
 /** Ask the model to write a full, teaching-quality lesson. */
 export async function writeLesson(ref: LessonRef): Promise<LessonContent> {
-  const key = requireApiKey();
   const entry = getCourse(ref.courseSlug);
   const course = entry?.course;
 
-  const gateway = createLovableAiGatewayProvider(key);
-  const model = gateway("google/gemini-3-flash-preview");
+  const { provider, modelId } = createAiProvider();
+  const model = provider(modelId);
 
   const system = `You are the lead curriculum author for the PhishGuard Cyber Academy, an online cybersecurity school.
 You write long-form, self-contained lessons that teach a topic from zero to confident understanding.
@@ -170,21 +163,17 @@ Write this lesson now.`;
   };
 }
 
-/** Narrate a script with the Lovable AI text-to-speech model. Returns base64 mp3. */
+/** Narrate a script with the configured text-to-speech model. Returns base64 mp3. */
 export async function synthesizeNarration(script: string): Promise<string> {
-  const key = requireApiKey();
+  const { tts } = getAiConfig();
   const input = script.slice(0, 4000);
 
-  const res = await fetch("https://ai.gateway.lovable.dev/v1/audio/speech", {
+  const res = await fetch(tts.url, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Lovable-API-Key": key,
-      "X-Lovable-AIG-SDK": "fetch",
-    },
+    headers: tts.headers,
     body: JSON.stringify({
-      model: "openai/gpt-4o-mini-tts",
-      voice: "alloy",
+      model: tts.model,
+      voice: tts.voice,
       input,
       response_format: "mp3",
       instructions:
@@ -215,7 +204,6 @@ export async function generateModuleAssessment(
   courseSlug: string,
   moduleIndex: number,
 ): Promise<AssessmentBank> {
-  const key = requireApiKey();
   const entry = getCourse(courseSlug);
   const module = entry?.course.modules[moduleIndex];
   if (!entry || !module) throw new Error("That module does not exist.");
@@ -223,9 +211,9 @@ export async function generateModuleAssessment(
   const lessonTitles = courseLessons(courseSlug)
     .filter((lesson) => lesson.moduleIndex === moduleIndex)
     .map((lesson) => lesson.title);
-  const gateway = createLovableAiGatewayProvider(key);
+  const { provider, modelId } = createAiProvider();
   const { text } = await generateText({
-    model: gateway("google/gemini-3-flash-preview"),
+    model: provider(modelId),
     system: `You create secure cybersecurity module assessments for a professional learning platform.
 Return only JSON. Write exactly 15 scenario-based questions. Each question must have four distinct options,
 one exact correctAnswer copied from options, and a concise explanation. Questions must test judgement and

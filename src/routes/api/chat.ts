@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { convertToModelMessages, streamText, type UIMessage } from "ai";
-import { createLovableAiGatewayProvider } from "@/lib/ai-gateway.server";
+import { createAiProvider, isAiConfigured } from "@/lib/ai-gateway.server";
 
 type ChatRequestBody = { messages?: unknown };
 
@@ -61,9 +61,10 @@ export const Route = createFileRoute("/api/chat")({
           return new Response("Unauthorized", { status: 401 });
         }
 
-        const key = process.env.LOVABLE_API_KEY;
-        if (!key) {
-          console.error("[chat] LOVABLE_API_KEY is not set");
+        if (!isAiConfigured()) {
+          console.error(
+            "[chat] AI is not configured. Set OPENAI_API_KEY (or LOVABLE_API_KEY).",
+          );
           return new Response("AI service is not configured", { status: 500 });
         }
 
@@ -73,8 +74,8 @@ export const Route = createFileRoute("/api/chat")({
         );
 
         try {
-          const gateway = createLovableAiGatewayProvider(key);
-          const model = gateway("google/gemini-3-flash-preview");
+          const { provider, modelId } = createAiProvider();
+          const model = provider(modelId);
           const result = streamText({
             model,
             system: SYSTEM_PROMPT,

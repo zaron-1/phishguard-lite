@@ -61,8 +61,8 @@ export function InstallButton({
 
   return (
     <Button onClick={handleInstall} size={size} variant={variant} className={className}>
-      <Download className="mr-2 h-4 w-4" />
-      Download app
+      <Download className={`h-4 w-4 ${size === "icon" ? "mr-0" : "mr-2"}`} />
+      {size !== "icon" && "Download app"}
     </Button>
   );
 }

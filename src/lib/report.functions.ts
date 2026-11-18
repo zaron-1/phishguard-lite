@@ -57,25 +57,29 @@ export const generateSecurityReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => Input.parse(input))
   .handler(async ({ data, context }): Promise<SecurityReport> => {
-    const apiKey = process.env.LOVABLE_API_KEY;
-    if (!apiKey) throw new Error("Reporting service is not configured.");
-
-    const { createLovableAiGatewayProvider } = await import("./ai-gateway.server");
-    const gateway = createLovableAiGatewayProvider(apiKey);
-    const model = gateway("google/gemini-3-flash-preview");
+    const { createAiProvider } = await import("./ai-gateway.server");
+    const { provider, modelId } = createAiProvider();
+    const model = provider(modelId);
 
     let content = "";
     try {
-      const { text } = await generateText({
-        model,
-        messages: [
-          { role: "system", content: SYSTEM },
-          {
-            role: "user",
-            content: `Produce the full assessment report for this target URL: ${data.url}\nAssessment date: ${new Date().toISOString().slice(0, 10)}`,
-          },
-        ],
-      });
+      const { text } = await (Promise.race([
+        generateText({
+          model,
+          temperature: 0,
+          maxTokens: 350,
+          messages: [
+            { role: "system", content: SYSTEM },
+            {
+              role: "user",
+              content: `Produce the full assessment report for this target URL: ${data.url}\nAssessment date: ${new Date().toISOString().slice(0, 10)}`,
+            },
+          ],
+        }),
+        new Promise<{ text: string }>((_, reject) =>
+          setTimeout(() => reject(new Error("Report generation timed out after 10s")), 10000)
+        ),
+      ]) as { text: string });
       content = text.trim();
     } catch (err) {
       console.error("Report generation failed:", err);
@@ -103,22 +107,22 @@ export const generateSecurityReport = createServerFn({ method: "POST" })
       content,
     };
 
+    // Don't await persist — fire and forget so Supabase slowness never blocks the report response.
     let id: string | null = null;
     let createdAt = new Date().toISOString();
-    try {
-      const { data: inserted, error } = await context.supabase
-        .from("security_reports")
-        .insert(row)
-        .select("id, created_at")
-        .maybeSingle();
-      if (error) console.error("Failed to save report:", error.message);
-      if (inserted) {
-        id = inserted.id;
-        createdAt = inserted.created_at;
-      }
-    } catch (error) {
-      console.error("Failed to persist report:", error);
-    }
+    void context.supabase
+      .from("security_reports")
+      .insert(row)
+      .select("id, created_at")
+      .maybeSingle()
+      .then((result) => {
+        if (result.error) console.error("Failed to save report:", result.error.message);
+        if (result.data) {
+          id = result.data.id;
+          createdAt = result.data.created_at;
+        }
+      })
+      .catch((error) => console.error("Failed to persist report:", error));
 
     return {
       id,
