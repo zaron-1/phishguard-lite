@@ -183,6 +183,37 @@
   box-shadow: var(--glow-primary);
 }
 
+/* Landing page: bold pop gradient text */
+.text-pop-gradient {
+  background-image: linear-gradient(100deg, #06b6d4 0%, #7c3aed 38%, #ec4899 68%, #f59e0b 100%);
+  background-size: 220% 220%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+
+.animate-gradient-pan {
+  animation: gradient-pan 7s ease-in-out infinite;
+}
+
+/* Landing page: soft dotted backdrop */
+.bg-dot-grid {
+  background-image: radial-gradient(currentColor 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Landing page: seamless feature marquee */
+@keyframes marquee-x {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.animate-marquee {
+  animation: marquee-x 34s linear infinite;
+}
+.marquee-fade {
+  mask-image: linear-gradient(90deg, transparent, black 6%, black 94%, transparent);
+}
+
 @keyframes blob-float {
   0%, 100% { transform: translate(0, 0) scale(1); }
   33% { transform: translate(40px, -50px) scale(1.12); }
@@ -314,6 +345,10 @@
   .fx-particle,
   .fx-line {
     display: none;
+  }
+  .animate-marquee,
+  .animate-gradient-pan {
+    animation: none;
   }
 }
 
