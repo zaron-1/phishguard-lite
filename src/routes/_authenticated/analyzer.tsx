@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   XCircle,
+  Minus,
   History,
   RotateCcw,
 } from "lucide-react";
@@ -17,7 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
-import { analyzeUrl, type AnalysisResult } from "@/lib/phishing.functions";
+import { analyzeUrl, type AnalysisResult, type AnalysisCheck, type VerdictTier } from "@/lib/phishing.functions";
 import { getMySearchHistory, addSearchHistory } from "@/lib/rbac.functions";
 import { SecurityReportDialog } from "@/components/security-report-dialog";
 
@@ -45,17 +46,28 @@ const STATUS_ICON = {
   pass: CheckCircle2,
   warn: AlertTriangle,
   fail: XCircle,
+  unavailable: Minus,
 } as const;
 
 const STATUS_COLOR = {
   pass: "text-green-500",
   warn: "text-yellow-500",
   fail: "text-destructive",
+  unavailable: "text-muted-foreground",
 } as const;
 
-function verdictVariant(verdict: string): "default" | "secondary" | "destructive" {
-  if (verdict === "Dangerous") return "destructive";
-  if (verdict === "Suspicious") return "secondary";
+const VERDICT_BADGE: Record<VerdictTier, { variant: string; label: string }> = {
+  Safe: { variant: "default", label: "Safe" },
+  "Low Risk": { variant: "secondary", label: "Low Risk" },
+  Suspicious: { variant: "secondary", label: "Suspicious" },
+  Dangerous: { variant: "destructive", label: "Dangerous" },
+  Inconclusive: { variant: "outline", label: "Inconclusive" },
+};
+
+function verdictVariant(verdict: VerdictTier) {
+  const v = VERDICT_BADGE[verdict];
+  if (v.variant === "destructive") return "destructive";
+  if (v.variant === "secondary") return "secondary";
   return "default";
 }
 
@@ -90,8 +102,8 @@ function Analyzer() {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = url.trim();
-    if (trimmed.length < 3) {
-      toast.error("Please enter a valid URL.");
+    if (trimmed.length < 1) {
+      toast.error("Please enter a URL.");
       return;
     }
     mutation.mutate(trimmed);
@@ -106,7 +118,7 @@ function Analyzer() {
         <h1 className="text-2xl font-bold">Phishing Analyzer</h1>
       </div>
       <p className="text-sm text-muted-foreground">
-        Paste a URL and we'll analyze it for phishing risk using AI.
+        Paste a URL and we'll analyze it for phishing risk.
       </p>
 
       <form onSubmit={submit} className="flex gap-2">
@@ -133,7 +145,7 @@ function Analyzer() {
           </CardHeader>
           <CardContent>
             <div className="flex flex-wrap gap-2">
-              {recent.map((r) => (
+              {recent.map((r: any) => (
                 <div key={r.id} className="flex max-w-full items-center gap-1">
                   <Button
                     type="button"
@@ -162,10 +174,12 @@ function Analyzer() {
         <Card>
           <CardHeader className="space-y-3">
             <div className="flex items-center justify-between gap-3">
-              <CardTitle className="truncate text-base" title={result.url}>
-                {result.url}
+              <CardTitle className="truncate text-base" title={result.normalizedUrl || result.url}>
+                {result.normalizedUrl || result.url}
               </CardTitle>
-              <Badge variant={verdictVariant(result.verdict)}>{result.verdict}</Badge>
+              <Badge variant={verdictVariant(result.verdict)}>
+                {result.verdict}
+              </Badge>
             </div>
             <div className="space-y-1">
               <div className="flex justify-between text-xs text-muted-foreground">
@@ -174,43 +188,93 @@ function Analyzer() {
               </div>
               <Progress value={result.riskScore} />
             </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <p className="text-sm">{result.explanation}</p>
-            {result.recommendedAction && (
-              <div className="rounded-lg border bg-muted/40 p-3 text-sm">
-                <span className="font-medium">Recommendation: </span>
-                {result.recommendedAction}
+            {result.dnsResolved !== null && (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span>DNS: </span>
+                {result.dnsResolved === true
+                  ? "Resolved"
+                  : result.dnsResolved === false
+                    ? "Does not exist (NXDOMAIN)"
+                    : "Unavailable"}
               </div>
             )}
-            {result.checks.length > 0 && (
-              <ul className="space-y-2">
-                {result.checks.map((check, i) => {
-                  const Icon = STATUS_ICON[check.status] ?? AlertTriangle;
-                  return (
-                    <li key={`${check.name}-${i}`} className="flex items-start gap-2 text-sm">
-                      <Icon
-                        className={`mt-0.5 h-4 w-4 shrink-0 ${STATUS_COLOR[check.status] ?? ""}`}
-                      />
-                      <div>
-                        <span className="font-medium">{check.name}</span>
-                        <span className="text-muted-foreground"> — {check.detail}</span>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            <div className="rounded-lg border bg-muted/40 p-3 text-sm">
+              <span className="font-medium block mb-1">Assessment</span>
+              <p className="text-sm">{result.explanation}</p>
+            </div>
+
+            {result.recommendedAction && (
+              <div className="rounded-lg border border-dashed bg-amber-50 p-3 text-sm">
+                <span className="font-medium text-amber-800 block mb-1">Recommendation:</span>
+                <span className="text-amber-800">{result.recommendedAction}</span>
+              </div>
             )}
+
+            {result.contributingSignals.length > 0 && (
+              <div className="rounded-lg border bg-red-50 p-3 text-sm">
+                <span className="font-medium text-red-800 block mb-1">What contributed points:</span>
+                <ul className="list-disc list-inside text-red-700 space-y-1 text-xs">
+                  {result.contributingSignals.map((s: string, i: number) => (
+                    <li key={i}>{s}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {result.checks.length > 0 && (
+              <div>
+                <h3 className="text-sm font-semibold mb-2">Checks</h3>
+                <ul className="space-y-2">
+                  {result.checks.map((check: AnalysisCheck, i: number) => {
+                    const Icon = STATUS_ICON[check.status] ?? AlertTriangle;
+                    return (
+                      <li key={`${check.name}-${i}`} className="flex items-start gap-2 text-sm">
+                        <Icon
+                          className={`mt-0.5 h-4 w-4 shrink-0 ${STATUS_COLOR[check.status] ?? ""}`}
+                        />
+                        <div>
+                          <span className="font-medium">{check.name}</span>
+                          <span className="text-muted-foreground"> — {check.detail}</span>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed p-3">
               <p className="text-xs text-muted-foreground">
                 Need depth? Generate a full OWASP-style vulnerability assessment for this site and
                 download it as PDF.
               </p>
               <SecurityReportDialog
-                url={result.url}
+                url={result.normalizedUrl || result.url}
                 size="default"
                 variant="default"
                 label="Generate security report"
+              />
+            </div>
+
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                onClick={() => {
+                  setUrl(result.normalizedUrl || result.url);
+                  mutation.mutate(result.normalizedUrl || result.url);
+                }}
+                disabled={mutation.isPending}
+              >
+                <RotateCcw className="h-4 w-4 mr-2 animate-spin" />
+                Re-check
+              </Button>
+              <SecurityReportDialog
+                url={result.normalizedUrl || result.url}
+                label="Report"
+                variant="secondary"
               />
             </div>
           </CardContent>
