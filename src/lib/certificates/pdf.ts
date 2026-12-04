@@ -171,23 +171,27 @@ export async function buildCertificatePdf(data: CertificatePdfData): Promise<Cer
   page.drawRectangle({ x: 0, y: 0, width: 9, height: PAGE_HEIGHT, color: COLORS.accent });
   page.drawRectangle({ x: 9, y: 0, width: 2, height: PAGE_HEIGHT, color: COLORS.cyan, opacity: 0.7 });
 
-  // Wordmark.
-  page.drawText("PHISHGUARD", {
-    x: PAGE_MARGIN + 10,
+  // Wordmark — centered like the web certificate card. Badges sit top-right
+  // and never influence title alignment.
+  const title = "PHISHGUARD";
+  const subtitle = "Cyber Academy";
+  const label = "CERTIFICATE OF COMPLETION";
+  page.drawText(title, {
+    x: PAGE_WIDTH / 2 - bold.widthOfTextAtSize(title, 20) / 2,
     y: PAGE_HEIGHT - 74,
     size: 20,
     font: bold,
     color: COLORS.white,
   });
-  page.drawText("CYBER ACADEMY", {
-    x: PAGE_MARGIN + 10,
+  page.drawText(subtitle, {
+    x: PAGE_WIDTH / 2 - sans.widthOfTextAtSize(subtitle, 8) / 2,
     y: PAGE_HEIGHT - 90,
     size: 8,
     font: sans,
     color: COLORS.accent,
   });
-  page.drawText("CERTIFICATE OF COMPLETION", {
-    x: PAGE_MARGIN + 10,
+  page.drawText(label, {
+    x: PAGE_WIDTH / 2 - bold.widthOfTextAtSize(label, 10) / 2,
     y: PAGE_HEIGHT - 125,
     size: 10,
     font: bold,
