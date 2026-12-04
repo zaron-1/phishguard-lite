@@ -97,26 +97,25 @@ export function CertificateCard({
         )}
 
         <div className="relative">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-5 w-5 text-emerald-400" />
-                <span className="text-lg font-black tracking-tight">PHISHGUARD</span>
-              </div>
-              <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-[0.28em] text-emerald-400">
-                Cyber Academy
-              </p>
+          <div className="absolute right-0 top-0 z-10 flex max-w-[60%] flex-wrap justify-end gap-2">
+            {isSample && <Badge className="bg-cyan-400/15 text-cyan-200">Sample</Badge>}
+            {isTest && <Badge className="bg-cyan-400/15 text-cyan-200">Test</Badge>}
+            <Badge
+              variant={revoked ? "destructive" : "default"}
+              className={revoked ? "" : "bg-emerald-500 text-slate-950"}
+            >
+              {revoked ? "Revoked" : "Valid certificate"}
+            </Badge>
+          </div>
+
+          <div className="mx-auto flex w-full flex-col items-center text-center">
+            <div className="flex items-center justify-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-emerald-400" />
+              <span className="text-lg font-black tracking-tight">PHISHGUARD</span>
             </div>
-            <div className="flex flex-wrap justify-end gap-2">
-              {isSample && <Badge className="bg-cyan-400/15 text-cyan-200">Sample</Badge>}
-              {isTest && <Badge className="bg-cyan-400/15 text-cyan-200">Test</Badge>}
-              <Badge
-                variant={revoked ? "destructive" : "default"}
-                className={revoked ? "" : "bg-emerald-500 text-slate-950"}
-              >
-                {revoked ? "Revoked" : "Valid certificate"}
-              </Badge>
-            </div>
+            <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-[0.28em] text-emerald-400">
+              Cyber Academy
+            </p>
           </div>
 
           <div className="mt-8 text-center sm:mt-10">
