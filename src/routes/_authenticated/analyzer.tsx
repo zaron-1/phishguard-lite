@@ -22,16 +22,6 @@ import { analyzeUrl, type AnalysisResult, type AnalysisCheck, type VerdictTier }
 import { getMySearchHistory, addSearchHistory } from "@/lib/rbac.functions";
 import { SecurityReportDialog } from "@/components/security-report-dialog";
 
-type VerificationStatus =
-  | "Verified"
-  | "Clean"
-  | "Malicious"
-  | "Suspicious"
-  | "Inconclusive"
-  | "Not configured"
-  | "Access restricted"
-  | "Verification incomplete";
-
 type VerificationCoverage = "complete" | "partial" | "none";
 
 interface RedirectHop {
@@ -43,6 +33,8 @@ interface RedirectHop {
 
 interface RedirectVerification {
   completed: boolean;
+  destinationVerified: boolean;
+  verificationIncomplete: boolean;
   finalUrl: string | null;
   hopCount: number;
   loopDetected: boolean;
@@ -59,8 +51,6 @@ interface RedirectVerification {
  * here makes this route type-safe while that contract is rolling out.
  */
 type AnalyzerResult = AnalysisResult & {
-  threatScore?: number;
-  verificationStatus?: VerificationStatus;
   verificationCoverage?: VerificationCoverage;
   verificationNotes?: string[];
   redirectVerification?: RedirectVerification;
@@ -108,56 +98,6 @@ const VERDICT_BADGE: Record<VerdictTier, { variant: string; label: string }> = {
   Inconclusive: { variant: "outline", label: "Inconclusive" },
 };
 
-const VERIFICATION_BADGE: Record<
-  VerificationStatus,
-  {
-    label: string;
-    variant: "default" | "secondary" | "destructive" | "outline";
-    className: string;
-  }
-> = {
-  Verified: {
-    label: "Verified",
-    variant: "default",
-    className: "bg-green-600 hover:bg-green-600/80",
-  },
-  Clean: {
-    label: "Clean",
-    variant: "default",
-    className: "bg-emerald-600 hover:bg-emerald-600/80",
-  },
-  Malicious: {
-    label: "Malicious",
-    variant: "destructive",
-    className: "",
-  },
-  Suspicious: {
-    label: "Suspicious",
-    variant: "secondary",
-    className: "bg-amber-500 hover:bg-amber-500/80 text-amber-950",
-  },
-  Inconclusive: {
-    label: "Inconclusive",
-    variant: "outline",
-    className: "",
-  },
-  "Not configured": {
-    label: "Not configured",
-    variant: "outline",
-    className: "text-muted-foreground",
-  },
-  "Access restricted": {
-    label: "Access restricted",
-    variant: "secondary",
-    className: "bg-amber-600 hover:bg-amber-600/80 text-amber-50",
-  },
-  "Verification incomplete": {
-    label: "Verification incomplete",
-    variant: "outline",
-    className: "text-amber-700 border-amber-400 bg-amber-50",
-  },
-};
-
 const COVERAGE_LABEL: Record<VerificationCoverage, string> = {
   complete: "Complete",
   partial: "Partial",
@@ -169,16 +109,6 @@ function verdictVariant(verdict: VerdictTier) {
   if (v.variant === "destructive") return "destructive";
   if (v.variant === "secondary") return "secondary";
   return "default";
-}
-
-function VerificationBadge({ status }: { status?: VerificationStatus }) {
-  const resolved: VerificationStatus = status ?? "Verification incomplete";
-  const v = VERIFICATION_BADGE[resolved] ?? VERIFICATION_BADGE["Verification incomplete"];
-  return (
-    <Badge variant={v.variant} className={v.className} title="Verification status">
-      Verification: {v.label}
-    </Badge>
-  );
 }
 
 function Analyzer() {
