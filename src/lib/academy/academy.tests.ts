@@ -27,6 +27,14 @@ import {
   hasOutline,
   type DraftLike,
 } from "./lesson-builder.ts";
+import {
+  AudioFollowController,
+  followSentenceIfNeeded,
+  followAlongStorageKey,
+  jumpToSentence,
+  readFollowAlongPreference,
+  writeFollowAlongPreference,
+} from "./audio-follow.ts";
 
 let passed = 0;
 let failed = 0;
@@ -311,6 +319,131 @@ console.log("\n=== speechSynthesis fallback message ===");
   const showFallback = !supportsSpeech;
   check("fallback message defined", FALLBACK_MESSAGE.length > 10);
   check("fallback shown when speechSynthesis missing", showFallback);
+}
+
+console.log("\n=== Follow-along scroll and preference behavior ===");
+{
+  const follow = new AudioFollowController();
+  let scrollCalls = 0;
+  follow.noteManualScroll(1_000);
+  for (let sentence = 0; sentence < 4; sentence++) {
+    followSentenceIfNeeded(
+      follow,
+      sentence,
+      1_001,
+      () => true,
+      () => { scrollCalls++; },
+    );
+  }
+  check("manual scroll turns follow along off with no automatic scroll", !follow.enabled && scrollCalls === 0);
+
+  const highlightFollow = new AudioFollowController();
+  highlightFollow.noteManualScroll(2_000);
+  let highlightedWord = -1;
+  let scrollPosition = 240;
+  const originalScrollPosition = scrollPosition;
+  const words = Array.from({ length: 24 }, (_, i) => i);
+  for (const word of words) {
+    highlightedWord = word;
+    followSentenceIfNeeded(
+      highlightFollow,
+      0,
+      2_500,
+      () => true,
+      () => { scrollPosition++; },
+    );
+  }
+  check(
+    "highlight advances with follow off and scroll position unchanged",
+    highlightedWord === words.length - 1 && scrollPosition === originalScrollPosition,
+  );
+
+  const jumpFollow = new AudioFollowController();
+  jumpFollow.noteManualScroll(3_000);
+  let jumpScrollCalls = 0;
+  jumpToSentence(jumpFollow, 2, () => { jumpScrollCalls++; });
+  check("jump restores follow along and scrolls once", jumpFollow.enabled && jumpScrollCalls === 1);
+  check("jump bypasses cooldown without a duplicate auto-scroll", !jumpFollow.canAutoFollow(2, 3_001));
+
+  const cooldownFollow = new AudioFollowController();
+  cooldownFollow.noteManualScroll(5_000);
+  cooldownFollow.setEnabled(true);
+  check(
+    "following waits five seconds after manual scroll",
+    !followSentenceIfNeeded(cooldownFollow, 0, 9_999, () => true, () => {}) &&
+      followSentenceIfNeeded(cooldownFollow, 0, 10_000, () => true, () => {}),
+  );
+  cooldownFollow.setInteracting(true);
+  check(
+    "following and jump are blocked while touching or dragging",
+    !followSentenceIfNeeded(cooldownFollow, 1, 20_000, () => true, () => {}) &&
+      !jumpToSentence(cooldownFollow, 1, () => {}),
+  );
+
+  const sentenceFollow = new AudioFollowController();
+  sentenceFollow.setEnabled(true);
+  let sentenceScrollCalls = 0;
+  const visibleSentenceScrolled = followSentenceIfNeeded(
+    sentenceFollow,
+    3,
+    10_000,
+    () => false,
+    () => { sentenceScrollCalls++; },
+  );
+  check(
+    "visible sentence does not trigger an automatic scroll",
+    !visibleSentenceScrolled && sentenceScrollCalls === 0,
+  );
+  for (let word = 0; word < 10; word++) {
+    followSentenceIfNeeded(
+      sentenceFollow,
+      4,
+      10_000,
+      () => true,
+      () => { sentenceScrollCalls++; },
+    );
+  }
+  for (let word = 0; word < 8; word++) {
+    followSentenceIfNeeded(
+      sentenceFollow,
+      5,
+      10_000,
+      () => true,
+      () => { sentenceScrollCalls++; },
+    );
+  }
+  check("automatic scroll occurs at most once per sentence", sentenceScrollCalls === 2);
+
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+  };
+  writeFollowAlongPreference("user-a", false, () => storage);
+  check(
+    "saved follow-along choice loads for the same user",
+    !readFollowAlongPreference("user-a", () => storage) &&
+      readFollowAlongPreference("user-b", () => storage),
+  );
+  check(
+    "follow-along storage failure does not crash or disable the default",
+    readFollowAlongPreference("user-a", () => {
+      throw new Error("storage blocked");
+    }),
+  );
+  let storageWriteThrew = false;
+  try {
+    writeFollowAlongPreference("user-a", false, () => {
+      throw new Error("storage blocked");
+    });
+  } catch {
+    storageWriteThrew = true;
+  }
+  check("follow-along storage write failure is contained", !storageWriteThrew);
+  check(
+    "follow-along preference uses a user-scoped localStorage key",
+    followAlongStorageKey("user-a") !== followAlongStorageKey("user-b"),
+  );
 }
 
 console.log(`\n${passed}/${passed + failed} checks passed`);

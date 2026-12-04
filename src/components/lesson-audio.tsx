@@ -1,6 +1,14 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Headphones, Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/hooks/use-auth";
+import {
+  AudioFollowController,
+  followSentenceIfNeeded,
+  jumpToSentence,
+  readFollowAlongPreference,
+  writeFollowAlongPreference,
+} from "@/lib/academy/audio-follow";
 import { chunkBySentences, type LessonOutline } from "@/lib/academy/lesson-builder";
 
 interface Props {
@@ -25,6 +33,7 @@ interface WordSpan {
 const FALLBACK_MESSAGE = "Audio needs Chrome or Edge with a voice installed";
 const RATES = [0.75, 1, 1.25, 1.5, 2, 3] as const;
 const EMPTY_WORDS: WordSpan[] = [];
+const WORD_HIGHLIGHT_CLASS = "audio-word-active";
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), Math.max(min, max));
@@ -76,9 +85,14 @@ interface SentenceRowProps {
   activeWord: number;
   words: WordSpan[];
   registerRef: (index: number, element: HTMLSpanElement | null) => void;
+  registerWordRef: (
+    sentenceIndex: number,
+    wordIndex: number,
+    element: HTMLSpanElement | null,
+  ) => void;
 }
 
-/** Memoised so a word boundary only re-renders the one active sentence. */
+/** Memoised so a sentence change only updates the affected transcript rows. */
 const SentenceRow = memo(function SentenceRow({
   sentence,
   index,
@@ -86,6 +100,7 @@ const SentenceRow = memo(function SentenceRow({
   activeWord,
   words,
   registerRef,
+  registerWordRef,
 }: SentenceRowProps) {
   const setRef = useCallback(
     (element: HTMLSpanElement | null) => registerRef(index, element),
@@ -93,23 +108,24 @@ const SentenceRow = memo(function SentenceRow({
   );
 
   let content: ReactNode = sentence;
-  if (state === "active" && activeWord >= 0 && activeWord < words.length) {
+  if (state === "active") {
     const parts: ReactNode[] = [];
     let cursor = 0;
     words.forEach((span, wordIndex) => {
       if (span.start > cursor) parts.push(sentence.slice(cursor, span.start));
       const wordText = sentence.slice(span.start, span.end);
       parts.push(
-        wordIndex === activeWord ? (
-          <span
-            key={`word-${wordIndex}`}
-            className="rounded bg-primary/40 font-semibold text-foreground"
-          >
-            {wordText}
-          </span>
-        ) : (
-          wordText
-        ),
+        <span
+          key={`word-${wordIndex}`}
+          ref={(element) => registerWordRef(index, wordIndex, element)}
+          className={
+            wordIndex === activeWord
+              ? `${WORD_HIGHLIGHT_CLASS} rounded bg-primary/40 font-semibold text-foreground`
+              : undefined
+          }
+        >
+          {wordText}
+        </span>,
       );
       cursor = span.end;
     });
@@ -132,6 +148,7 @@ const SentenceRow = memo(function SentenceRow({
 });
 
 export function LessonAudio({ lessonId, text, outline, estimatedMinutes }: Props) {
+  const { user, loading: authLoading } = useAuth();
   const sentences = useMemo(() => chunkBySentences(text), [text]);
   const storageKey = `phishguard:academy:audio:${lessonId}`;
 
@@ -159,12 +176,15 @@ export function LessonAudio({ lessonId, text, outline, estimatedMinutes }: Props
   }, [sentences]);
 
   const [current, setCurrent] = useState(0);
-  const [activeWord, setActiveWord] = useState(0);
   const [speaking, setSpeaking] = useState(false);
   const [rate, setRate] = useState(1);
   const [fallback, setFallback] = useState(false);
+  const [followAlong, setFollowAlong] = useState(true);
+  const [showJump, setShowJump] = useState(false);
 
   const sentenceRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const wordRefs = useRef<Array<Array<HTMLSpanElement | null>>>([]);
+  const transcriptRef = useRef<HTMLDivElement | null>(null);
   const currentRef = useRef(0);
   const activeWordRef = useRef(0);
   const rateRef = useRef(1);
@@ -172,9 +192,20 @@ export function LessonAudio({ lessonId, text, outline, estimatedMinutes }: Props
   const cancelRef = useRef(false);
   const generationRef = useRef(0);
   const speakTimerRef = useRef<number | null>(null);
-  const lastScrolledRef = useRef(-1);
+  const followControllerRef = useRef(new AudioFollowController());
+  const followTimerRef = useRef<number | null>(null);
+  const visibilityFrameRef = useRef<number | null>(null);
+  const pointerStartRef = useRef<{ id: number; x: number; y: number } | null>(null);
+  const maybeFollowRef = useRef<() => void>(() => {});
   const lastSavedRef = useRef("");
   const boundarySeenRef = useRef(false);
+
+  useEffect(() => {
+    if (authLoading) return;
+    const savedPreference = readFollowAlongPreference(user?.id ?? null, () => window.localStorage);
+    followControllerRef.current.setEnabled(savedPreference);
+    setFollowAlong(savedPreference);
+  }, [authLoading, user?.id]);
 
   // Detect speechSynthesis support and installed voices within 3 seconds.
   useEffect(() => {
@@ -210,14 +241,207 @@ export function LessonAudio({ lessonId, text, outline, estimatedMinutes }: Props
     currentRef.current = current;
   }, [current]);
   useEffect(() => {
-    activeWordRef.current = activeWord;
-  }, [activeWord]);
-  useEffect(() => {
     rateRef.current = rate;
   }, [rate]);
   useEffect(() => {
     speakingRef.current = speaking;
   }, [speaking]);
+
+  const clearFollowTimer = useCallback(() => {
+    if (followTimerRef.current !== null) {
+      window.clearTimeout(followTimerRef.current);
+      followTimerRef.current = null;
+    }
+  }, []);
+
+  const requestVisibilityCheck = useCallback(() => {
+    if (typeof window === "undefined" || visibilityFrameRef.current !== null) return;
+    visibilityFrameRef.current = window.requestAnimationFrame(() => {
+      visibilityFrameRef.current = null;
+      const element = sentenceRefs.current[currentRef.current];
+      const transcript = transcriptRef.current;
+      if (!element || !transcript) return;
+
+      const sentenceRect = element.getBoundingClientRect();
+      const transcriptRect = transcript.getBoundingClientRect();
+      const visibleTop = Math.max(0, transcriptRect.top);
+      const visibleBottom = Math.min(window.innerHeight, transcriptRect.bottom);
+      const outOfView =
+        visibleBottom <= visibleTop ||
+        sentenceRect.bottom <= visibleTop ||
+        sentenceRect.top >= visibleBottom;
+      setShowJump(outOfView);
+    });
+  }, []);
+
+  const isSentenceOutOfView = useCallback((index: number) => {
+    const element = sentenceRefs.current[index];
+    const transcript = transcriptRef.current;
+    if (!element || !transcript || typeof window === "undefined") return false;
+
+    const sentenceRect = element.getBoundingClientRect();
+    const transcriptRect = transcript.getBoundingClientRect();
+    const visibleTop = Math.max(0, transcriptRect.top);
+    const visibleBottom = Math.min(window.innerHeight, transcriptRect.bottom);
+    return (
+      visibleBottom <= visibleTop ||
+      sentenceRect.bottom <= visibleTop ||
+      sentenceRect.top >= visibleBottom
+    );
+  }, []);
+
+  const tryAutoFollow = useCallback(() => {
+    if (!speakingRef.current) return;
+    const sentence = currentRef.current;
+    const controller = followControllerRef.current;
+    const followed = followSentenceIfNeeded(
+      controller,
+      sentence,
+      Date.now(),
+      () => isSentenceOutOfView(sentence),
+      () => {
+        sentenceRefs.current[sentence]?.scrollIntoView({
+          behavior: "instant",
+          block: "nearest",
+        });
+      },
+    );
+    if (followed) {
+      requestVisibilityCheck();
+    }
+  }, [isSentenceOutOfView, requestVisibilityCheck]);
+
+  useEffect(() => {
+    maybeFollowRef.current = tryAutoFollow;
+  }, [tryAutoFollow]);
+
+  const scheduleFollowCheck = useCallback(() => {
+    clearFollowTimer();
+    const controller = followControllerRef.current;
+    if (!speakingRef.current || !controller.enabled || controller.interacting) return;
+
+    const remaining = controller.cooldownRemaining(Date.now());
+    if (remaining === 0) {
+      maybeFollowRef.current();
+      return;
+    }
+    followTimerRef.current = window.setTimeout(() => {
+      followTimerRef.current = null;
+      maybeFollowRef.current();
+    }, remaining);
+  }, [clearFollowTimer]);
+
+  const setFollowInteraction = useCallback(
+    (interacting: boolean) => {
+      followControllerRef.current.setInteracting(interacting);
+      if (interacting) clearFollowTimer();
+      else scheduleFollowCheck();
+    },
+    [clearFollowTimer, scheduleFollowCheck],
+  );
+
+  const setFollowPreference = useCallback(
+    (enabled: boolean) => {
+      followControllerRef.current.setEnabled(enabled);
+      setFollowAlong(enabled);
+      writeFollowAlongPreference(user?.id ?? null, enabled, () => window.localStorage);
+      if (enabled) scheduleFollowCheck();
+      else clearFollowTimer();
+    },
+    [clearFollowTimer, scheduleFollowCheck, user?.id],
+  );
+
+  const disableFollowForUserAction = useCallback(() => {
+    const controller = followControllerRef.current;
+    const wasEnabled = controller.enabled;
+    controller.noteManualScroll(Date.now());
+    clearFollowTimer();
+    if (wasEnabled) {
+      setFollowAlong(false);
+      writeFollowAlongPreference(user?.id ?? null, false, () => window.localStorage);
+    }
+    requestVisibilityCheck();
+  }, [clearFollowTimer, requestVisibilityCheck, user?.id]);
+
+  useEffect(() => {
+    requestVisibilityCheck();
+    scheduleFollowCheck();
+  }, [current, followAlong, requestVisibilityCheck, scheduleFollowCheck, speaking]);
+
+  useEffect(() => () => clearFollowTimer(), [clearFollowTimer]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.addEventListener("scroll", requestVisibilityCheck, true);
+    window.addEventListener("resize", requestVisibilityCheck);
+    return () => {
+      window.removeEventListener("scroll", requestVisibilityCheck, true);
+      window.removeEventListener("resize", requestVisibilityCheck);
+      if (visibilityFrameRef.current !== null) {
+        window.cancelAnimationFrame(visibilityFrameRef.current);
+      }
+    };
+  }, [requestVisibilityCheck]);
+
+  useEffect(() => {
+    if (!speaking) return;
+    const onWheel = () => disableFollowForUserAction();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key === "ArrowUp" ||
+        event.key === "ArrowDown" ||
+        event.key === "ArrowLeft" ||
+        event.key === "ArrowRight" ||
+        event.key === " " ||
+        event.key === "PageUp" ||
+        event.key === "PageDown"
+      ) {
+        disableFollowForUserAction();
+      }
+    };
+    const onTouchStart = () => setFollowInteraction(true);
+    const onTouchMove = () => disableFollowForUserAction();
+    const onTouchEnd = () => setFollowInteraction(false);
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
+      pointerStartRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      const start = pointerStartRef.current;
+      if (!start || start.id !== event.pointerId) return;
+      if (Math.abs(event.clientX - start.x) + Math.abs(event.clientY - start.y) < 6) return;
+      pointerStartRef.current = null;
+      setFollowInteraction(true);
+      disableFollowForUserAction();
+    };
+    const onPointerEnd = (event: PointerEvent) => {
+      if (pointerStartRef.current?.id === event.pointerId) pointerStartRef.current = null;
+      if (followControllerRef.current.interacting) setFollowInteraction(false);
+    };
+
+    window.addEventListener("wheel", onWheel, { passive: true });
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: true });
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    window.addEventListener("pointerdown", onPointerDown, { passive: true });
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    window.addEventListener("pointerup", onPointerEnd, { passive: true });
+    window.addEventListener("pointercancel", onPointerEnd, { passive: true });
+    return () => {
+      window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("touchcancel", onTouchEnd);
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("pointercancel", onPointerEnd);
+    };
+  }, [disableFollowForUserAction, setFollowInteraction, speaking]);
 
   /** Invalidate every callback belonging to the current utterance. */
   const cancelSpeech = useCallback(() => {
@@ -245,7 +469,7 @@ export function LessonAudio({ lessonId, text, outline, estimatedMinutes }: Props
     cancelSpeech();
     setSpeaking(false);
     speakingRef.current = false;
-    lastScrolledRef.current = -1;
+    followControllerRef.current.resetSentences();
     boundarySeenRef.current = false;
 
     let idx = 0;
@@ -267,7 +491,9 @@ export function LessonAudio({ lessonId, text, outline, estimatedMinutes }: Props
     }
     setCurrent(idx);
     currentRef.current = idx;
-    setActiveWord(word);
+    const previousWord = activeWordRef.current;
+    wordRefs.current[idx]?.[previousWord]?.classList.remove(WORD_HIGHLIGHT_CLASS);
+    wordRefs.current[idx]?.[word]?.classList.add(WORD_HIGHLIGHT_CLASS);
     activeWordRef.current = word;
     setRate(savedRate);
     rateRef.current = savedRate;
@@ -291,23 +517,38 @@ export function LessonAudio({ lessonId, text, outline, estimatedMinutes }: Props
     [storageKey],
   );
 
+  const registerRef = useCallback((index: number, element: HTMLSpanElement | null) => {
+    sentenceRefs.current[index] = element;
+  }, []);
+
+  const registerWordRef = useCallback(
+    (sentenceIndex: number, wordIndex: number, element: HTMLSpanElement | null) => {
+      const words = wordRefs.current[sentenceIndex] ?? (wordRefs.current[sentenceIndex] = []);
+      words[wordIndex] = element;
+    },
+    [],
+  );
+
+  const updateWordHighlight = useCallback((sentence: number, word: number) => {
+    const words = wordRefs.current[sentence];
+    words?.[activeWordRef.current]?.classList.remove(WORD_HIGHLIGHT_CLASS);
+    words?.[word]?.classList.add(WORD_HIGHLIGHT_CLASS);
+  }, []);
+
   const focusSentence = useCallback(
     (idx: number, word: number) => {
       const i = clamp(idx, 0, sentences.length - 1);
-      if (lastScrolledRef.current !== i) {
-        lastScrolledRef.current = i;
-        sentenceRefs.current[i]?.scrollIntoView({ behavior: "smooth", block: "center" });
-      }
+      const previousSentence = currentRef.current;
+      const w = Math.max(0, Math.floor(word));
+      if (previousSentence === i) updateWordHighlight(i, w);
       if (currentRef.current !== i) {
         currentRef.current = i;
         setCurrent(i);
       }
-      const w = Math.max(0, Math.floor(word));
       activeWordRef.current = w;
-      setActiveWord(w);
       savePosition(i, w, rateRef.current);
     },
-    [sentences.length, savePosition],
+    [sentences.length, savePosition, updateWordHighlight],
   );
 
   /** Map a rebased boundary charIndex (and optional charLength) to a word. */
@@ -353,7 +594,6 @@ export function LessonAudio({ lessonId, text, outline, estimatedMinutes }: Props
       const startWord = Math.max(0, Math.floor(word ?? 0));
       setSpeaking(true);
       speakingRef.current = true;
-      lastScrolledRef.current = -1;
 
       const alive = () =>
         generation === generationRef.current && !cancelRef.current && speakingRef.current;
@@ -436,10 +676,23 @@ export function LessonAudio({ lessonId, text, outline, estimatedMinutes }: Props
     (idx: number, word = 0) => {
       const target = clamp(idx, 0, sentences.length - 1);
       const nextWord = Math.max(0, Math.floor(word));
+      disableFollowForUserAction();
       focusSentence(target, nextWord);
+      sentenceRefs.current[target]?.scrollIntoView({
+        behavior: "instant",
+        block: "nearest",
+      });
+      followControllerRef.current.markAutoFollowed(target);
+      requestVisibilityCheck();
       if (speakingRef.current) speakFrom(target, nextWord);
     },
-    [sentences.length, focusSentence, speakFrom],
+    [
+      sentences.length,
+      disableFollowForUserAction,
+      focusSentence,
+      requestVisibilityCheck,
+      speakFrom,
+    ],
   );
 
   const sectionStarts = useMemo(() => {
@@ -468,10 +721,6 @@ export function LessonAudio({ lessonId, text, outline, estimatedMinutes }: Props
     }
     return title.replace(/\(.*\)/, "").trim();
   }, [outline, sectionStarts, current]);
-
-  const registerRef = useCallback((index: number, element: HTMLSpanElement | null) => {
-    sentenceRefs.current[index] = element;
-  }, []);
 
   const changeRate = (next: number) => {
     rateRef.current = next;
@@ -561,7 +810,7 @@ export function LessonAudio({ lessonId, text, outline, estimatedMinutes }: Props
       <div className="flex flex-wrap gap-2">
         <Button
           size="sm"
-          onClick={() => (speaking ? stop() : speakFrom(current, activeWord))}
+          onClick={() => (speaking ? stop() : speakFrom(current, activeWordRef.current))}
           disabled={fallback}
         >
           {speaking ? <Pause className="mr-1.5 h-4 w-4" /> : <Play className="mr-1.5 h-4 w-4" />}
@@ -572,6 +821,14 @@ export function LessonAudio({ lessonId, text, outline, estimatedMinutes }: Props
         </Button>
         <Button size="sm" variant="outline" disabled={fallback} onClick={() => goTo(current + 1)}>
           <SkipForward className="mr-1.5 h-4 w-4" /> Next
+        </Button>
+        <Button
+          size="sm"
+          variant={followAlong ? "secondary" : "outline"}
+          aria-pressed={followAlong}
+          onClick={() => setFollowPreference(!followAlong)}
+        >
+          Follow along: {followAlong ? "On" : "Off"}
         </Button>
       </div>
 
@@ -590,19 +847,47 @@ export function LessonAudio({ lessonId, text, outline, estimatedMinutes }: Props
         </div>
       )}
 
-      <div className="max-h-64 overflow-y-auto rounded-md bg-muted/40 p-3 text-sm leading-relaxed">
+      <div
+        ref={transcriptRef}
+        onScroll={requestVisibilityCheck}
+        className="max-h-64 overflow-y-auto rounded-md bg-muted/40 p-3 text-sm leading-relaxed"
+      >
         {sentences.map((sentence, i) => (
           <SentenceRow
             key={i}
             sentence={sentence}
             index={i}
             state={i === current ? "active" : i < current ? "past" : "future"}
-            activeWord={i === current ? activeWord : -1}
+            activeWord={i === current ? activeWordRef.current : -1}
             words={sentenceWords[i] ?? EMPTY_WORDS}
             registerRef={registerRef}
+            registerWordRef={registerWordRef}
           />
         ))}
       </div>
+      {showJump && (
+        <Button
+          type="button"
+          size="sm"
+          className="fixed bottom-5 right-5 z-50 shadow-lg"
+          onClick={() => {
+            const sentence = currentRef.current;
+            const jumped = jumpToSentence(followControllerRef.current, sentence, () => {
+              sentenceRefs.current[sentence]?.scrollIntoView({
+                behavior: "instant",
+                block: "nearest",
+              });
+            });
+            if (!jumped) return;
+            setFollowAlong(true);
+            writeFollowAlongPreference(user?.id ?? null, true, () => window.localStorage);
+            clearFollowTimer();
+            requestVisibilityCheck();
+          }}
+        >
+          Jump to current sentence
+        </Button>
+      )}
     </div>
   );
 }
