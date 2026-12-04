@@ -145,8 +145,8 @@ export function TutorChat({
   };
 
   return (
-    <div className={`flex min-h-0 flex-1 flex-col ${className}`}>
-      <div className={`flex-1 space-y-4 overflow-y-auto rounded-xl border bg-card p-4 ${compact ? "" : "min-h-[18rem]"}`}>
+    <div className={`flex min-h-0 w-full flex-1 flex-col ${className}`}>
+      <div className={`min-h-0 w-full flex-1 space-y-4 overflow-y-auto overflow-x-hidden rounded-xl border bg-card p-3 sm:p-4 ${compact ? "" : "min-h-[18rem]"}`}>
         {messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-center">
             <p className="text-sm text-muted-foreground">
@@ -162,11 +162,11 @@ export function TutorChat({
             return (
               <div key={m.id} className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
                 <div
-                  className={`max-w-[85%] rounded-2xl px-4 py-2 text-sm ${
+                  className={`min-w-0 max-w-[92%] rounded-2xl px-4 py-2 text-sm break-words ${
                     isUser ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"
                   }`}
                 >
-                  {isUser ? text : <div className="prose prose-sm max-w-none dark:prose-invert"><ReactMarkdown>{text}</ReactMarkdown></div>}
+                  {isUser ? text : <div className="prose prose-sm max-w-none break-words dark:prose-invert [&_code]:break-all [&_pre]:overflow-x-auto"><ReactMarkdown>{text}</ReactMarkdown></div>}
                 </div>
               </div>
             );
@@ -183,7 +183,7 @@ export function TutorChat({
       {(quickActions ?? (lessonContext ? DEFAULT_QUICK_ACTIONS : [])).length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2">
           {(quickActions ?? DEFAULT_QUICK_ACTIONS).map((action) => (
-            <Button key={action} type="button" variant="outline" size="sm" disabled={isLoading} onClick={() => void send(action)}>
+            <Button key={action} type="button" variant="outline" size="sm" className="min-h-11" disabled={isLoading} onClick={() => void send(action)}>
               <Sparkles className="mr-1.5 h-3.5 w-3.5" /> {action}
             </Button>
           ))}
@@ -195,15 +195,16 @@ export function TutorChat({
           event.preventDefault();
           void send(input);
         }}
-        className="mt-3 flex gap-2"
+        className="mt-3 flex w-full gap-2 pb-[max(0.25rem,env(safe-area-inset-bottom))]"
       >
         <Input
           placeholder={placeholder}
           value={input}
           onChange={(event) => setInput(event.target.value)}
           disabled={isLoading}
+          className="min-h-11 w-full min-w-0 px-4"
         />
-        <Button type="submit" size="icon" disabled={isLoading || !input.trim()}>
+        <Button type="submit" size="icon" disabled={isLoading || !input.trim()} className="min-h-11 min-w-11 shrink-0">
           <SendHorizonal className="h-4 w-4" />
         </Button>
       </form>
