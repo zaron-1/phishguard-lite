@@ -105,5 +105,5 @@ export const listTutorMessages = createServerFn({ method: "GET" })
       .order("created_at", { ascending: true })
       .limit(200);
     if (error) throw new Error("Could not load messages.");
-    return (rows ?? []).map((row) => tutorMessageToUiMessage(mapMessage(row)));
+    return (rows ?? []).map(mapMessage);
   });

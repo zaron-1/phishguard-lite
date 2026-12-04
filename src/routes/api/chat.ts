@@ -134,7 +134,6 @@ export const Route = createFileRoute("/api/chat")({
         const lastUserText = messageText(recentMessages.filter((m) => m.role === "user").at(-1));
         const lesson = lessonContextFrom(body.lessonContext);
         const threadId = cleanString(body.threadId, 100);
-        const lessonId = cleanString(body.lessonId, 200) ?? lesson?.lessonId ?? null;
 
         try {
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");

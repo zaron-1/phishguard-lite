@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import {
   createTutorThread,
   listTutorMessages,
+  tutorMessageToUiMessage,
   type TutorThread,
 } from "@/lib/tutor.functions";
 import { useServerFn } from "@tanstack/react-start";
@@ -107,7 +108,7 @@ export function TutorChat({
     setMessages([]);
     loadMessages({ data: { threadId } })
       .then((loaded) => {
-        if (!cancelled) setMessages(loaded);
+        if (!cancelled) setMessages(loaded.map(tutorMessageToUiMessage));
       })
       .catch((error: Error) => toast.error(error.message || "Could not load this chat."));
     return () => {
