@@ -1,14 +1,26 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useMemo, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type ClipboardEvent,
+  type MouseEvent,
+} from "react";
 import { ArrowLeft, Check, CheckCircle2, ClipboardCheck, Loader2, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CertificateIssueForm } from "@/components/certificate-issue-form";
 import { getCourse } from "@/lib/academy/catalog";
-import { getModuleAssessment, submitModuleAssessment } from "@/lib/academy.functions";
+import {
+  getAcademyAccess,
+  getModuleAssessment,
+  submitModuleAssessment,
+  type AssessmentSubmitResult,
+} from "@/lib/academy.functions";
 
 export const Route = createFileRoute("/_authenticated/academy/assessment/$courseSlug/$moduleIndex")(
   {
@@ -48,14 +60,18 @@ function AssessmentPage() {
 
   const loadAssessment = useServerFn(getModuleAssessment);
   const submitAssessment = useServerFn(submitModuleAssessment);
+  const loadAccess = useServerFn(getAcademyAccess);
   const { data, isLoading, error } = useQuery({
     queryKey: ["academy", "assessment", courseSlug, moduleIndex],
     queryFn: () => loadAssessment({ data: { courseSlug, moduleIndex } }),
   });
+  const { data: access } = useQuery({
+    queryKey: ["academy", "access"],
+    queryFn: () => loadAccess(),
+  });
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [result, setResult] = useState<{ score: number; total: number; passed: boolean } | null>(
-    null,
-  );
+  const [result, setResult] = useState<AssessmentSubmitResult | null>(null);
+  const copyProtection = access?.copyProtection ?? true;
 
   useEffect(() => {
     setAnswers({});
@@ -83,10 +99,14 @@ function AssessmentPage() {
 
   return (
     <div
-      className="mx-auto w-full max-w-4xl select-none space-y-6"
-      onContextMenu={(event) => event.preventDefault()}
-      onCopy={(event) => event.preventDefault()}
-      onCut={(event) => event.preventDefault()}
+      className={`mx-auto w-full max-w-4xl space-y-6 ${copyProtection ? "select-none" : ""}`}
+      {...(copyProtection
+        ? {
+            onContextMenu: (event: MouseEvent) => event.preventDefault(),
+            onCopy: (event: ClipboardEvent) => event.preventDefault(),
+            onCut: (event: ClipboardEvent) => event.preventDefault(),
+          }
+        : {})}
     >
       <Button asChild variant="ghost" size="sm" className="-ml-2">
         <Link to="/academy/course/$courseSlug" params={{ courseSlug }}>
@@ -186,6 +206,13 @@ function AssessmentPage() {
                 ? "You can continue to the next module."
                 : "Review the lessons and retake the assessment when ready."}
             </p>
+            {result.passed && result.courseCompleted && (
+              <CertificateIssueForm
+                courseSlug={courseSlug}
+                suggestedName={result.suggestedName}
+                certificate={result.certificate}
+              />
+            )}
             <Button
               variant="outline"
               onClick={() => {

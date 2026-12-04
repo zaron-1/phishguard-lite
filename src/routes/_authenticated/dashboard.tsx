@@ -16,6 +16,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { AdminCertificatePreview } from "@/components/admin-certificate-preview";
 import { getUserDashboard, type MyProfile } from "@/lib/rbac.functions";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
@@ -211,6 +212,8 @@ function Dashboard() {
           </CardContent>
         </Card>
       </div>
+
+      <AdminCertificatePreview />
 
       {/* Recent activity */}
       <Card className="fintech-card p-6 md:p-8">

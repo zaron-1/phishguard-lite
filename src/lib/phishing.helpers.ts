@@ -1923,12 +1923,38 @@ const INFRASTRUCTURE_SUFFIXES = [
     suffix: "trycloudflare.com",
     points: 18,
     detail: "Temporary Cloudflare Tunnel infrastructure",
+    temporaryTunnel: true,
   },
-  { suffix: "ngrok-free.app", points: 18, detail: "temporary ngrok tunnel infrastructure" },
-  { suffix: "ngrok-free.dev", points: 18, detail: "temporary ngrok tunnel infrastructure" },
-  { suffix: "ngrok.io", points: 18, detail: "ngrok tunnel infrastructure" },
-  { suffix: "loca.lt", points: 18, detail: "temporary localtunnel infrastructure" },
-  { suffix: "localtunnel.me", points: 18, detail: "temporary localtunnel infrastructure" },
+  {
+    suffix: "ngrok-free.app",
+    points: 18,
+    detail: "temporary ngrok tunnel infrastructure",
+    temporaryTunnel: true,
+  },
+  {
+    suffix: "ngrok-free.dev",
+    points: 18,
+    detail: "temporary ngrok tunnel infrastructure",
+    temporaryTunnel: true,
+  },
+  {
+    suffix: "ngrok.io",
+    points: 18,
+    detail: "ngrok tunnel infrastructure",
+    temporaryTunnel: true,
+  },
+  {
+    suffix: "loca.lt",
+    points: 18,
+    detail: "temporary localtunnel infrastructure",
+    temporaryTunnel: true,
+  },
+  {
+    suffix: "localtunnel.me",
+    points: 18,
+    detail: "temporary localtunnel infrastructure",
+    temporaryTunnel: true,
+  },
   { suffix: "duckdns.org", points: 12, detail: "dynamic DNS infrastructure" },
   { suffix: "no-ip.org", points: 12, detail: "dynamic DNS infrastructure" },
   { suffix: "ddns.net", points: 12, detail: "dynamic DNS infrastructure" },
@@ -1943,6 +1969,18 @@ const INFRASTRUCTURE_SUFFIXES = [
   { suffix: "web.app", points: 8, detail: "user-controlled free hosting infrastructure" },
   { suffix: "firebaseapp.com", points: 8, detail: "user-controlled free hosting infrastructure" },
 ] as const;
+
+function isTemporaryTunnelHost(host: string | null): boolean {
+  if (!host) return false;
+  const lowerHost = host.toLowerCase();
+  return INFRASTRUCTURE_SUFFIXES.some(
+    (infrastructure) =>
+      "temporaryTunnel" in infrastructure &&
+      infrastructure.temporaryTunnel &&
+      (lowerHost === infrastructure.suffix ||
+        lowerHost.endsWith(`.${infrastructure.suffix}`)),
+  );
+}
 
 const SHORTENER_DOMAINS = new Set([
   "bit.ly",
@@ -1995,46 +2033,51 @@ function detectHostnameSignals(host: string | null): HostnameSignal[] {
     });
   }
 
-  const registrableDomain = getRegistrableDomain(lowerHost) ?? lowerHost;
-  const subdomainLabels = lowerHost === registrableDomain
-    ? []
-    : lowerHost.slice(0, -(registrableDomain.length + 1)).split(".");
-  const registrableLabel = registrableDomain.split(".")[0] ?? registrableDomain;
-  const analyzedLabels = [...subdomainLabels, registrableLabel];
-  const patternDetails: string[] = [];
-  let patternPoints = 0;
+  // Tunnel and free-hosting providers generate a slug for every project, so
+  // treating that slug as suspicious double-counts the infrastructure signal.
+  // Only the provider signal is scored for these hosts.
+  if (!infrastructure) {
+    const registrableDomain = getRegistrableDomain(lowerHost) ?? lowerHost;
+    const subdomainLabels = lowerHost === registrableDomain
+      ? []
+      : lowerHost.slice(0, -(registrableDomain.length + 1)).split(".");
+    const registrableLabel = registrableDomain.split(".")[0] ?? registrableDomain;
+    const analyzedLabels = [...subdomainLabels, registrableLabel];
+    const patternDetails: string[] = [];
+    let patternPoints = 0;
 
-  if (subdomainLabels.length > 3) {
-    patternPoints = Math.max(patternPoints, 10);
-    patternDetails.push(`excessive subdomain depth (${subdomainLabels.length} labels)`);
-  }
+    if (subdomainLabels.length > 3) {
+      patternPoints = Math.max(patternPoints, 10);
+      patternDetails.push(`excessive subdomain depth (${subdomainLabels.length} labels)`);
+    }
 
-  const generatedSlug = subdomainLabels.some((label) => {
-    const words = label.split("-").filter(Boolean);
-    return words.length >= 3 && words.every((word) => /^[a-z]{2,12}$/i.test(word));
-  });
-  if (generatedSlug) {
-    patternPoints = Math.max(patternPoints, 20);
-    patternDetails.push("multiword generated-looking subdomain slug");
-  }
-
-  const highEntropyLabel = analyzedLabels.find((label) => {
-    const compact = label.replace(/-/g, "");
-    return !label.includes("-") &&
-      compact.length >= 12 &&
-      new Set(compact).size >= 8 &&
-      hostnameEntropy(compact) >= 3.5;
-  });
-  if (highEntropyLabel && !generatedSlug) {
-    patternPoints = Math.max(patternPoints, 20);
-    patternDetails.push("high-entropy hostname label");
-  }
-
-  if (patternDetails.length > 0) {
-    signals.push({
-      points: patternPoints,
-      detail: `Hostname structure is unusual: ${patternDetails.join(", ")}. These correlated structure signals are scored once.`,
+    const generatedSlug = subdomainLabels.some((label) => {
+      const words = label.split("-").filter(Boolean);
+      return words.length >= 3 && words.every((word) => /^[a-z]{2,12}$/i.test(word));
     });
+    if (generatedSlug) {
+      patternPoints = Math.max(patternPoints, 20);
+      patternDetails.push("multiword generated-looking subdomain slug");
+    }
+
+    const highEntropyLabel = analyzedLabels.find((label) => {
+      const compact = label.replace(/-/g, "");
+      return !label.includes("-") &&
+        compact.length >= 12 &&
+        new Set(compact).size >= 8 &&
+        hostnameEntropy(compact) >= 3.5;
+    });
+    if (highEntropyLabel && !generatedSlug) {
+      patternPoints = Math.max(patternPoints, 20);
+      patternDetails.push("high-entropy hostname label");
+    }
+
+    if (patternDetails.length > 0) {
+      signals.push({
+        points: patternPoints,
+        detail: `Hostname structure is unusual: ${patternDetails.join(", ")}. These correlated structure signals are scored once.`,
+      });
+    }
   }
 
   return signals;
@@ -2493,6 +2536,11 @@ export async function runAnalysis(
     }
   }
 
+  if (dnsUnresolved && isTemporaryTunnelHost(host)) {
+    recommendedAction =
+      "This link is inactive. Temporary tunnel links are often used in short-lived phishing campaigns. If you received it unexpectedly, do not try to open it later and report the sender.";
+  }
+
   const checks: AnalysisCheck[] = [];
   checks.push({
     name: "URL classification",
@@ -2542,7 +2590,7 @@ export async function runAnalysis(
         redirectVerification.loopDetected || redirectVerification.limitReached
         ? "warn"
         : "unavailable",
-    detail: `Redirect verification ${redirectVerification.completed ? "completed" : "failed"}: ${redirectVerification.reason} ` +
+    detail: `Redirect verification ${redirectsVerified ? "completed" : "incomplete"}: ${redirectVerification.reason} ` +
       `Chain: ${redirectVerification.chain.length > 0 ? redirectVerification.chain.join(" → ") : "none observed"}. ` +
       `Hops (${redirectVerification.hopCount}): ${hopDetails.length > 0 ? hopDetails.join("; ") : "none"}. ` +
       `Final destination: ${redirectVerification.finalUrl ?? "not established"}.`,
@@ -2666,7 +2714,7 @@ export async function runAnalysis(
   checks.push({
     name: "Threat assessment",
     status: finalScore >= 60 ? "fail" : finalScore >= 30 ? "warn" : "pass",
-    detail: `Threat score ${finalScore}/100 from ${risk.signals.length} evidence signal(s): ${
+    detail: `Risk score ${finalScore}/100 from ${risk.signals.length} evidence signal(s): ${
       risk.signals.length > 0
         ? risk.signals.map((s) => `${s.detail} (+${s.points})`).join(" ")
         : "no listed reputation, hosting, hostname, typosquat, URL-structure or content evidence"
@@ -2675,7 +2723,7 @@ export async function runAnalysis(
   checks.push({
     name: "Verification coverage",
     status: verificationCoverage === "complete" ? "pass" : verificationCoverage === "partial" ? "warn" : "unavailable",
-    detail: `Coverage: ${verificationCoverage}. Status: ${verificationStatus}. ${explanation} ${verificationNotes.join(" ")}`,
+    detail: `Coverage: ${verificationCoverage}. ${explanation} ${verificationNotes.join(" ")}`,
   });
 
   return {

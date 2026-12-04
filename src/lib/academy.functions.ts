@@ -15,6 +15,12 @@ import {
   type LessonStart,
 } from "@/lib/academy/lesson-claims";
 import type { Json } from "@/integrations/supabase/types";
+import { computeAcademyAccess, toClientCertificate, type ClientCertificate } from "@/lib/certificates/core";
+import {
+  isAdminUser,
+  loadCourseCompletion,
+  mapCertificateRow,
+} from "@/lib/certificates/service.server";
 
 export type { LessonStart } from "@/lib/academy/lesson-claims";
 
@@ -93,9 +99,12 @@ export type AcademyOverview = {
   profile: AcademyProfile | null;
   progress: ProgressRow[];
   bookmarks: BookmarkRow[];
+  certificates: ClientCertificate[];
   completedCount: number;
   quizAverage: number | null;
   lastLessonId: string | null;
+  isAdmin: boolean;
+  displayName: string | null;
   moduleProgress: Array<{
     courseSlug: string;
     moduleIndex: number;
@@ -106,12 +115,36 @@ export type AcademyOverview = {
   }>;
 };
 
+export type AssessmentSubmitResult = {
+  score: number;
+  total: number;
+  passed: boolean;
+  courseCompleted: boolean;
+  suggestedName: string | null;
+  certificate: ClientCertificate | null;
+};
+
+export const getAcademyAccess = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    return computeAcademyAccess(await isAdminUser(context.userId));
+  });
+
 export const getAcademyOverview = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<AcademyOverview> => {
     const { supabase, userId } = context;
 
-    const [profileRes, progressRes, bookmarkRes, quizRes, moduleRes] = await Promise.all([
+    const [
+      profileRes,
+      progressRes,
+      bookmarkRes,
+      quizRes,
+      moduleRes,
+      displayRes,
+      certificatesRes,
+      isAdmin,
+    ] = await Promise.all([
       supabase.from("academy_profiles").select("*").eq("user_id", userId).maybeSingle(),
       supabase
         .from("academy_progress")
@@ -134,6 +167,14 @@ export const getAcademyOverview = createServerFn({ method: "GET" })
         .eq("user_id", userId)
         .order("course_slug")
         .order("module_index"),
+      supabase.from("profiles").select("display_name").eq("user_id", userId).maybeSingle(),
+      supabase
+        .from("certificates")
+        .select("*")
+        .eq("user_id", userId)
+        .order("issued_at", { ascending: false })
+        .limit(100),
+      isAdminUser(userId),
     ]);
 
     const p = profileRes.data;
@@ -176,9 +217,14 @@ export const getAcademyOverview = createServerFn({ method: "GET" })
         note: r.note,
         createdAt: r.created_at,
       })),
+      certificates: (certificatesRes.data ?? []).map((row) =>
+        toClientCertificate(mapCertificateRow(row)),
+      ),
       completedCount: progress.filter((r) => r.completed).length,
       quizAverage: totals.t > 0 ? Math.round((totals.s / totals.t) * 100) : null,
       lastLessonId: progress[0]?.lessonId ?? null,
+      isAdmin,
+      displayName: displayRes.data?.display_name?.trim() || null,
       moduleProgress: (moduleRes.data ?? []).map((row) => ({
         courseSlug: row.course_slug,
         moduleIndex: row.module_index,
@@ -259,28 +305,31 @@ export const getAcademyLesson = createServerFn({ method: "POST" })
   .handler(async ({ context, data }): Promise<LessonContent> => {
     const { lessonRefOrThrow } = await import("@/lib/academy/generate.server");
     const ref = lessonRefOrThrow(data.lessonId);
-    const { data: profile } = await context.supabase
-      .from("academy_profiles")
-      .select("active_path_slug, path_completed")
-      .eq("user_id", context.userId)
-      .maybeSingle();
-    if (
-      profile?.active_path_slug &&
-      profile.active_path_slug !== ref.pathSlug &&
-      !profile.path_completed
-    ) {
-      throw new Error("Finish your active learning path before opening another path.");
-    }
-    if (ref.moduleIndex > 0) {
-      const { data: previousModule } = await context.supabase
-        .from("academy_module_progress")
-        .select("assessment_passed")
+    const isAdmin = await isAdminUser(context.userId);
+    if (!isAdmin) {
+      const { data: profile } = await context.supabase
+        .from("academy_profiles")
+        .select("active_path_slug, path_completed")
         .eq("user_id", context.userId)
-        .eq("course_slug", ref.courseSlug)
-        .eq("module_index", ref.moduleIndex - 1)
         .maybeSingle();
-      if (!previousModule?.assessment_passed)
-        throw new Error("Pass the previous module assessment first.");
+      if (
+        profile?.active_path_slug &&
+        profile.active_path_slug !== ref.pathSlug &&
+        !profile.path_completed
+      ) {
+        throw new Error("Finish your active learning path before opening another path.");
+      }
+      if (ref.moduleIndex > 0) {
+        const { data: previousModule } = await context.supabase
+          .from("academy_module_progress")
+          .select("assessment_passed")
+          .eq("user_id", context.userId)
+          .eq("course_slug", ref.courseSlug)
+          .eq("module_index", ref.moduleIndex - 1)
+          .maybeSingle();
+        if (!previousModule?.assessment_passed)
+          throw new Error("Pass the previous module assessment first.");
+      }
     }
 
     const { data: cached } = await context.supabase
@@ -320,6 +369,7 @@ type DraftContext = {
 };
 
 async function assertLessonAccess(context: DraftContext, ref: any) {
+  if (await isAdminUser(context.userId)) return;
   const { data: profile, error: profileError } = await context.supabase
     .from("academy_profiles")
     .select("active_path_slug, path_completed")
@@ -404,6 +454,19 @@ export const startAcademyLesson = createServerFn({ method: "POST" })
     const { lessonRefOrThrow, writeLessonOutline } = await import("@/lib/academy/generate.server");
     const ref = lessonRefOrThrow(data.lessonId);
     await assertLessonAccess(context as DraftContext, ref);
+
+    // Record the first open so certificate "time taken" has a real start point.
+    // Ignoring duplicates means later opens do not reset the original timestamp.
+    await context.supabase.from("academy_progress").upsert(
+      {
+        user_id: context.userId,
+        lesson_id: ref.id,
+        course_slug: ref.courseSlug,
+        path_slug: ref.pathSlug,
+        lesson_title: ref.title,
+      },
+      { onConflict: "user_id,lesson_id", ignoreDuplicates: true },
+    );
 
     // Cache hit: ZERO AI calls. The lesson was already generated and saved.
     const { data: cached, error: cacheError } = await context.supabase
@@ -618,36 +681,32 @@ export const setLessonProgress = createServerFn({ method: "POST" })
   .handler(async ({ context, data }): Promise<{ ok: true }> => {
     const { lessonRefOrThrow } = await import("@/lib/academy/generate.server");
     const ref = lessonRefOrThrow(data.lessonId);
+    const isAdmin = await isAdminUser(context.userId);
 
-    const { data: profile } = await context.supabase
-      .from("academy_profiles")
-      .select("active_path_slug, path_completed")
-      .eq("user_id", context.userId)
-      .maybeSingle();
-    if (
-      profile?.active_path_slug &&
-      profile.active_path_slug !== ref.pathSlug &&
-      !profile.path_completed
-    ) {
-      throw new Error("Finish your active learning path before opening another path.");
-    }
-    const { data: moduleState } = await context.supabase
-      .from("academy_module_progress")
-      .select("assessment_passed")
-      .eq("user_id", context.userId)
-      .eq("course_slug", ref.courseSlug)
-      .eq("module_index", ref.moduleIndex)
-      .maybeSingle();
-    if (ref.moduleIndex > 0) {
-      const { data: previousModule } = await context.supabase
-        .from("academy_module_progress")
-        .select("assessment_passed")
+    if (!isAdmin) {
+      const { data: profile } = await context.supabase
+        .from("academy_profiles")
+        .select("active_path_slug, path_completed")
         .eq("user_id", context.userId)
-        .eq("course_slug", ref.courseSlug)
-        .eq("module_index", ref.moduleIndex - 1)
         .maybeSingle();
-      if (!previousModule?.assessment_passed)
-        throw new Error("Pass the previous module assessment first.");
+      if (
+        profile?.active_path_slug &&
+        profile.active_path_slug !== ref.pathSlug &&
+        !profile.path_completed
+      ) {
+        throw new Error("Finish your active learning path before opening another path.");
+      }
+      if (ref.moduleIndex > 0) {
+        const { data: previousModule } = await context.supabase
+          .from("academy_module_progress")
+          .select("assessment_passed")
+          .eq("user_id", context.userId)
+          .eq("course_slug", ref.courseSlug)
+          .eq("module_index", ref.moduleIndex - 1)
+          .maybeSingle();
+        if (!previousModule?.assessment_passed)
+          throw new Error("Pass the previous module assessment first.");
+      }
     }
 
     const patch: Record<string, unknown> = {
@@ -724,28 +783,30 @@ export const getModuleAssessment = createServerFn({ method: "POST" })
       const entry = getCourse(data.courseSlug);
       const module = entry?.course.modules[data.moduleIndex];
       if (!entry || !module) throw new Error("That module does not exist.");
-      const { data: profile } = await context.supabase
-        .from("academy_profiles")
-        .select("active_path_slug, path_completed")
-        .eq("user_id", context.userId)
-        .maybeSingle();
-      if (
-        profile?.active_path_slug &&
-        profile.active_path_slug !== entry.path.slug &&
-        !profile.path_completed
-      ) {
-        throw new Error("This learning path is locked until your active path is complete.");
-      }
-      if (data.moduleIndex > 0) {
-        const { data: previous } = await context.supabase
-          .from("academy_module_progress")
-          .select("assessment_passed")
+      if (!(await isAdminUser(context.userId))) {
+        const { data: profile } = await context.supabase
+          .from("academy_profiles")
+          .select("active_path_slug, path_completed")
           .eq("user_id", context.userId)
-          .eq("course_slug", data.courseSlug)
-          .eq("module_index", data.moduleIndex - 1)
           .maybeSingle();
-        if (!previous?.assessment_passed)
-          throw new Error("Pass the previous module assessment first.");
+        if (
+          profile?.active_path_slug &&
+          profile.active_path_slug !== entry.path.slug &&
+          !profile.path_completed
+        ) {
+          throw new Error("This learning path is locked until your active path is complete.");
+        }
+        if (data.moduleIndex > 0) {
+          const { data: previous } = await context.supabase
+            .from("academy_module_progress")
+            .select("assessment_passed")
+            .eq("user_id", context.userId)
+            .eq("course_slug", data.courseSlug)
+            .eq("module_index", data.moduleIndex - 1)
+            .maybeSingle();
+          if (!previous?.assessment_passed)
+            throw new Error("Pass the previous module assessment first.");
+        }
       }
 
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -798,33 +859,35 @@ export const submitModuleAssessment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => AssessmentSubmitInput.parse(input))
   .handler(
-    async ({ context, data }): Promise<{ score: number; total: number; passed: boolean }> => {
+    async ({ context, data }): Promise<AssessmentSubmitResult> => {
       const { getCourse } = await import("@/lib/academy/catalog");
       const entry = getCourse(data.courseSlug);
       const module = entry?.course.modules[data.moduleIndex];
       if (!entry || !module) throw new Error("That module does not exist.");
-      const { data: profile } = await context.supabase
-        .from("academy_profiles")
-        .select("active_path_slug, path_completed")
-        .eq("user_id", context.userId)
-        .maybeSingle();
-      if (
-        profile?.active_path_slug &&
-        profile.active_path_slug !== entry.path.slug &&
-        !profile.path_completed
-      ) {
-        throw new Error("This learning path is locked until your active path is complete.");
-      }
-      if (data.moduleIndex > 0) {
-        const { data: previous } = await context.supabase
-          .from("academy_module_progress")
-          .select("assessment_passed")
+      if (!(await isAdminUser(context.userId))) {
+        const { data: profile } = await context.supabase
+          .from("academy_profiles")
+          .select("active_path_slug, path_completed")
           .eq("user_id", context.userId)
-          .eq("course_slug", data.courseSlug)
-          .eq("module_index", data.moduleIndex - 1)
           .maybeSingle();
-        if (!previous?.assessment_passed)
-          throw new Error("Pass the previous module assessment first.");
+        if (
+          profile?.active_path_slug &&
+          profile.active_path_slug !== entry.path.slug &&
+          !profile.path_completed
+        ) {
+          throw new Error("This learning path is locked until your active path is complete.");
+        }
+        if (data.moduleIndex > 0) {
+          const { data: previous } = await context.supabase
+            .from("academy_module_progress")
+            .select("assessment_passed")
+            .eq("user_id", context.userId)
+            .eq("course_slug", data.courseSlug)
+            .eq("module_index", data.moduleIndex - 1)
+            .maybeSingle();
+          if (!previous?.assessment_passed)
+            throw new Error("Pass the previous module assessment first.");
+        }
       }
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const { data: bank } = await supabaseAdmin
@@ -903,7 +966,18 @@ export const submitModuleAssessment = createServerFn({ method: "POST" })
             .eq("active_path_slug", entry.path.slug);
         }
       }
-      return { score, total, passed };
+      let courseCompleted = false;
+      let suggestedName: string | null = null;
+      let certificate: ClientCertificate | null = null;
+      if (passed) {
+        const completion = await loadCourseCompletion(context.userId, data.courseSlug);
+        courseCompleted = completion.eligible;
+        suggestedName = completion.suggestedName;
+        certificate = completion.existing
+          ? toClientCertificate(completion.existing)
+          : null;
+      }
+      return { score, total, passed, courseCompleted, suggestedName, certificate };
     },
   );
 

@@ -376,6 +376,60 @@ export type Database = {
         }
         Relationships: []
       }
+      certificates: {
+        Row: {
+          completed_at: string
+          course_id: string
+          course_title: string
+          created_at: string
+          id: string
+          is_test: boolean
+          issued_at: string
+          revoked_at: string | null
+          revoked_by: string | null
+          short_code: string
+          started_at: string
+          status: string
+          student_name: string
+          study_seconds: number
+          user_id: string
+        }
+        Insert: {
+          completed_at: string
+          course_id: string
+          course_title: string
+          created_at?: string
+          id: string
+          is_test?: boolean
+          issued_at?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
+          short_code: string
+          started_at: string
+          status?: string
+          student_name: string
+          study_seconds?: number
+          user_id: string
+        }
+        Update: {
+          completed_at?: string
+          course_id?: string
+          course_title?: string
+          created_at?: string
+          id?: string
+          is_test?: boolean
+          issued_at?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
+          short_code?: string
+          started_at?: string
+          status?: string
+          student_name?: string
+          study_seconds?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
       admin_actions: {
         Row: {
           action: string

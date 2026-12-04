@@ -1,7 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Users, UserCheck, ShieldAlert, Search as SearchIcon, Loader2, Shield } from "lucide-react";
+import {
+  Award,
+  Ban,
+  Loader2,
+  Search as SearchIcon,
+  Shield,
+  ShieldAlert,
+  UserCheck,
+  Users,
+} from "lucide-react";
+import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +26,7 @@ import {
   setUserStatus,
   setUserRole,
 } from "@/lib/rbac.functions";
+import { listAdminCertificatesFn, revokeCertificateFn } from "@/lib/certificates.functions";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({
@@ -63,6 +74,7 @@ function AdminPage() {
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="users">Users</TabsTrigger>
           <TabsTrigger value="searches">Searches</TabsTrigger>
+          <TabsTrigger value="certificates">Certificates</TabsTrigger>
           <TabsTrigger value="activity">Activity</TabsTrigger>
           <TabsTrigger value="cms">Content CMS</TabsTrigger>
         </TabsList>
@@ -75,6 +87,9 @@ function AdminPage() {
         </TabsContent>
         <TabsContent value="searches" className="mt-4">
           <SearchesPanel />
+        </TabsContent>
+        <TabsContent value="certificates" className="mt-4">
+          <CertificatesPanel />
         </TabsContent>
         <TabsContent value="activity" className="mt-4">
           <ActivityPanel />
@@ -255,6 +270,96 @@ function SearchesPanel() {
         ) : (
           <p className="py-6 text-center text-sm text-muted-foreground">No searches recorded.</p>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function CertificatesPanel() {
+  const qc = useQueryClient();
+  const fetchCertificates = useServerFn(listAdminCertificatesFn);
+  const revoke = useServerFn(revokeCertificateFn);
+  const { data, isLoading } = useQuery({
+    queryKey: ["admin-certificates"],
+    queryFn: () => fetchCertificates(),
+  });
+  const revokeMutation = useMutation({
+    mutationFn: (certificateId: string) => revoke({ data: { certificateId } }),
+    onSuccess: () => {
+      toast.success("Certificate revoked.");
+      qc.invalidateQueries({ queryKey: ["admin-certificates"] });
+      qc.invalidateQueries({ queryKey: ["certificate"] });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
+  if (isLoading) {
+    return (
+      <div className="flex justify-center py-8">
+        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-lg">
+          <Award className="h-5 w-5 text-emerald-400" /> Certificates
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {(data ?? []).length === 0 && (
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            No certificates have been issued yet.
+          </p>
+        )}
+        {(data ?? []).map((certificate) => (
+          <div
+            key={certificate.id}
+            className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="truncate text-sm font-medium">{certificate.studentName}</p>
+                {certificate.isTest && <Badge variant="secondary">Test</Badge>}
+                <Badge
+                  variant={certificate.status === "revoked" ? "destructive" : "default"}
+                >
+                  {certificate.status === "revoked" ? "Revoked" : "Valid"}
+                </Badge>
+              </div>
+              <p className="truncate text-xs text-muted-foreground">
+                {certificate.courseTitle} · {certificate.shortCode} ·{" "}
+                {new Date(certificate.issuedAt).toLocaleString()}
+              </p>
+              <p className="truncate font-mono text-[10px] text-muted-foreground/70">
+                {certificate.id}
+              </p>
+            </div>
+            {certificate.status === "valid" ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={revokeMutation.isPending}
+                onClick={() => {
+                  if (window.confirm("Revoke this certificate? This cannot be undone.")) {
+                    revokeMutation.mutate(certificate.id);
+                  }
+                }}
+              >
+                <Ban className="mr-1.5 h-4 w-4" /> Revoke
+              </Button>
+            ) : (
+              <span className="text-xs text-muted-foreground">
+                Revoked{" "}
+                {certificate.revokedAt
+                  ? new Date(certificate.revokedAt).toLocaleDateString()
+                  : ""}
+              </span>
+            )}
+          </div>
+        ))}
       </CardContent>
     </Card>
   );

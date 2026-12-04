@@ -221,15 +221,14 @@ function Analyzer() {
                 <Badge variant={verdictVariant(result.verdict)}>
                   {result.verdict}
                 </Badge>
-                <VerificationBadge status={result.verificationStatus} />
               </div>
             </div>
             <div className="space-y-1">
               <div className="flex justify-between text-xs text-muted-foreground">
-                <span>Threat score</span>
-                <span>{result.threatScore ?? result.riskScore}/100</span>
+                <span>Risk score</span>
+                <span>{result.riskScore}/100</span>
               </div>
-              <Progress value={result.threatScore ?? result.riskScore} />
+              <Progress value={result.riskScore} />
             </div>
             <div className="text-xs text-muted-foreground">
               <span className="font-medium">Hostname:</span> {result.hostname ?? "Unavailable"}
@@ -261,18 +260,36 @@ function Analyzer() {
               </div>
             )}
 
-            {(result.verificationStatus || result.verificationCoverage) && (
-              <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium">Verification</span>
-                  <VerificationBadge status={result.verificationStatus} />
+            {(result.dnsResolved === false ||
+              result.verdict === "Suspicious" ||
+              result.verdict === "Dangerous") && (
+              <div className="rounded-lg border bg-muted/40 p-3 text-sm">
+                <span className="mb-1 block font-medium">Report this link</span>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                  <a
+                    className="text-primary underline underline-offset-2"
+                    href="https://abuse.cloudflare.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Cloudflare abuse report
+                  </a>
+                  <a
+                    className="text-primary underline underline-offset-2"
+                    href="https://safebrowsing.google.com/safebrowsing/report_phish/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Google Safe Browsing phishing report
+                  </a>
                 </div>
-                {result.verificationCoverage && (
-                  <div className="text-xs text-muted-foreground">
-                    <span className="font-medium">Coverage:</span>{" "}
-                    {COVERAGE_LABEL[result.verificationCoverage] ?? result.verificationCoverage}
-                  </div>
-                )}
+              </div>
+            )}
+
+            {result.verificationCoverage && (
+              <div className="text-xs text-muted-foreground">
+                <span className="font-medium">Verification coverage:</span>{" "}
+                {COVERAGE_LABEL[result.verificationCoverage] ?? result.verificationCoverage}
               </div>
             )}
 
@@ -292,7 +309,11 @@ function Analyzer() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-medium">Redirect verification</span>
                   <span className="text-xs text-muted-foreground">
-                    {result.redirectVerification.completed ? "Completed" : "Incomplete"}
+                    {result.redirectVerification.completed &&
+                    result.redirectVerification.destinationVerified &&
+                    !result.redirectVerification.verificationIncomplete
+                      ? "Completed"
+                      : "Incomplete"}
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground">

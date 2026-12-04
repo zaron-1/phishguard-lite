@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import {
+  Award,
   BookOpen,
   Compass,
   GraduationCap,
@@ -303,7 +304,8 @@ function AcademyHome() {
                 const pct = Math.round((done / lessons.length) * 100);
                 const isRecommended = recommended?.slug === path.slug;
                 const isActive = activePathSlug === path.slug;
-                const isLocked = !!activePathSlug && !isActive && !profile?.pathCompleted;
+                const isLocked =
+                  !data?.isAdmin && !!activePathSlug && !isActive && !profile?.pathCompleted;
                 return (
                   <Card
                     key={path.slug}
@@ -380,6 +382,38 @@ function AcademyHome() {
               })}
             </div>
           </section>
+
+          {!!data?.certificates.filter((certificate) => !certificate.isTest).length && (
+            <section className="space-y-3">
+              <h2 className="flex items-center gap-2 text-lg font-semibold">
+                <Award className="h-5 w-5 text-emerald-400" /> Your certificates
+              </h2>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {data.certificates
+                  .filter((certificate) => !certificate.isTest)
+                  .map((certificate) => (
+                    <Link
+                      key={certificate.id}
+                      to="/academy/certificate/$certificateId"
+                      params={{ certificateId: certificate.id }}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-emerald-500/20 bg-card p-3 text-sm hover:bg-muted"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">
+                          {certificate.courseTitle}
+                        </span>
+                        <span className="block text-xs text-muted-foreground">
+                          {certificate.shortCode}
+                        </span>
+                      </span>
+                      <Badge variant={certificate.status === "revoked" ? "destructive" : "default"}>
+                        {certificate.status === "revoked" ? "Revoked" : "Valid"}
+                      </Badge>
+                    </Link>
+                  ))}
+              </div>
+            </section>
+          )}
 
           {!!data?.bookmarks.length && (
             <section className="space-y-3">

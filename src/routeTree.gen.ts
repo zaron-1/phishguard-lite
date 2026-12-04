@@ -23,7 +23,9 @@ import { Route as AuthenticatedVaultRouteImport } from './routes/_authenticated/
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiDevLoginRouteImport } from './routes/api/dev-login'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
+import { Route as VerifyCertificateIdRouteImport } from './routes/verify.$certificateId'
 import { Route as AuthenticatedAcademyIndexRouteImport } from './routes/_authenticated/academy.index'
+import { Route as AuthenticatedAcademyCertificateCertificateIdRouteImport } from './routes/_authenticated/academy.certificate.$certificateId'
 import { Route as AuthenticatedAcademyCourseCourseSlugRouteImport } from './routes/_authenticated/academy.course.$courseSlug'
 import { Route as AuthenticatedAcademyLessonLessonIdRouteImport } from './routes/_authenticated/academy.lesson.$lessonId'
 import { Route as AuthenticatedAcademyAssessmentCourseSlugModuleIndexRouteImport } from './routes/_authenticated/academy.assessment.$courseSlug.$moduleIndex'
@@ -98,10 +100,21 @@ const AuthCallbackRoute = AuthCallbackRouteImport.update({
   path: '/callback',
   getParentRoute: () => AuthRoute,
 } as any)
+const VerifyCertificateIdRoute = VerifyCertificateIdRouteImport.update({
+  id: '/verify/$certificateId',
+  path: '/verify/$certificateId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedAcademyIndexRoute =
   AuthenticatedAcademyIndexRouteImport.update({
     id: '/academy/',
     path: '/academy/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAcademyCertificateCertificateIdRoute =
+  AuthenticatedAcademyCertificateCertificateIdRouteImport.update({
+    id: '/academy/certificate/$certificateId',
+    path: '/academy/certificate/$certificateId',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedAcademyCourseCourseSlugRoute =
@@ -137,7 +150,9 @@ export interface FileRoutesByFullPath {
   '/api/chat': typeof ApiChatRoute
   '/api/dev-login': typeof ApiDevLoginRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/verify/$certificateId': typeof VerifyCertificateIdRoute
   '/academy/': typeof AuthenticatedAcademyIndexRoute
+  '/academy/certificate/$certificateId': typeof AuthenticatedAcademyCertificateCertificateIdRoute
   '/academy/course/$courseSlug': typeof AuthenticatedAcademyCourseCourseSlugRoute
   '/academy/lesson/$lessonId': typeof AuthenticatedAcademyLessonLessonIdRoute
   '/academy/assessment/$courseSlug/$moduleIndex': typeof AuthenticatedAcademyAssessmentCourseSlugModuleIndexRoute
@@ -156,7 +171,9 @@ export interface FileRoutesByTo {
   '/api/chat': typeof ApiChatRoute
   '/api/dev-login': typeof ApiDevLoginRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/verify/$certificateId': typeof VerifyCertificateIdRoute
   '/academy': typeof AuthenticatedAcademyIndexRoute
+  '/academy/certificate/$certificateId': typeof AuthenticatedAcademyCertificateCertificateIdRoute
   '/academy/course/$courseSlug': typeof AuthenticatedAcademyCourseCourseSlugRoute
   '/academy/lesson/$lessonId': typeof AuthenticatedAcademyLessonLessonIdRoute
   '/academy/assessment/$courseSlug/$moduleIndex': typeof AuthenticatedAcademyAssessmentCourseSlugModuleIndexRoute
@@ -177,7 +194,9 @@ export interface FileRoutesById {
   '/api/chat': typeof ApiChatRoute
   '/api/dev-login': typeof ApiDevLoginRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/verify/$certificateId': typeof VerifyCertificateIdRoute
   '/_authenticated/academy/': typeof AuthenticatedAcademyIndexRoute
+  '/_authenticated/academy/certificate/$certificateId': typeof AuthenticatedAcademyCertificateCertificateIdRoute
   '/_authenticated/academy/course/$courseSlug': typeof AuthenticatedAcademyCourseCourseSlugRoute
   '/_authenticated/academy/lesson/$lessonId': typeof AuthenticatedAcademyLessonLessonIdRoute
   '/_authenticated/academy/assessment/$courseSlug/$moduleIndex': typeof AuthenticatedAcademyAssessmentCourseSlugModuleIndexRoute
@@ -198,7 +217,9 @@ export interface FileRouteTypes {
     | '/api/chat'
     | '/api/dev-login'
     | '/auth/callback'
+    | '/verify/$certificateId'
     | '/academy/'
+    | '/academy/certificate/$certificateId'
     | '/academy/course/$courseSlug'
     | '/academy/lesson/$lessonId'
     | '/academy/assessment/$courseSlug/$moduleIndex'
@@ -217,7 +238,9 @@ export interface FileRouteTypes {
     | '/api/chat'
     | '/api/dev-login'
     | '/auth/callback'
+    | '/verify/$certificateId'
     | '/academy'
+    | '/academy/certificate/$certificateId'
     | '/academy/course/$courseSlug'
     | '/academy/lesson/$lessonId'
     | '/academy/assessment/$courseSlug/$moduleIndex'
@@ -237,7 +260,9 @@ export interface FileRouteTypes {
     | '/api/chat'
     | '/api/dev-login'
     | '/auth/callback'
+    | '/verify/$certificateId'
     | '/_authenticated/academy/'
+    | '/_authenticated/academy/certificate/$certificateId'
     | '/_authenticated/academy/course/$courseSlug'
     | '/_authenticated/academy/lesson/$lessonId'
     | '/_authenticated/academy/assessment/$courseSlug/$moduleIndex'
@@ -249,6 +274,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRouteWithChildren
   ApiChatRoute: typeof ApiChatRoute
   ApiDevLoginRoute: typeof ApiDevLoginRoute
+  VerifyCertificateIdRoute: typeof VerifyCertificateIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -351,11 +377,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthCallbackRouteImport
       parentRoute: typeof AuthRoute
     }
+    '/verify/$certificateId': {
+      id: '/verify/$certificateId'
+      path: '/verify/$certificateId'
+      fullPath: '/verify/$certificateId'
+      preLoaderRoute: typeof VerifyCertificateIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/academy/': {
       id: '/_authenticated/academy/'
       path: '/academy'
       fullPath: '/academy/'
       preLoaderRoute: typeof AuthenticatedAcademyIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/academy/certificate/$certificateId': {
+      id: '/_authenticated/academy/certificate/$certificateId'
+      path: '/academy/certificate/$certificateId'
+      fullPath: '/academy/certificate/$certificateId'
+      preLoaderRoute: typeof AuthenticatedAcademyCertificateCertificateIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/academy/course/$courseSlug': {
@@ -392,6 +432,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedTutorRoute: typeof AuthenticatedTutorRoute
   AuthenticatedVaultRoute: typeof AuthenticatedVaultRoute
   AuthenticatedAcademyIndexRoute: typeof AuthenticatedAcademyIndexRoute
+  AuthenticatedAcademyCertificateCertificateIdRoute: typeof AuthenticatedAcademyCertificateCertificateIdRoute
   AuthenticatedAcademyCourseCourseSlugRoute: typeof AuthenticatedAcademyCourseCourseSlugRoute
   AuthenticatedAcademyLessonLessonIdRoute: typeof AuthenticatedAcademyLessonLessonIdRoute
   AuthenticatedAcademyAssessmentCourseSlugModuleIndexRoute: typeof AuthenticatedAcademyAssessmentCourseSlugModuleIndexRoute
@@ -407,6 +448,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedTutorRoute: AuthenticatedTutorRoute,
   AuthenticatedVaultRoute: AuthenticatedVaultRoute,
   AuthenticatedAcademyIndexRoute: AuthenticatedAcademyIndexRoute,
+  AuthenticatedAcademyCertificateCertificateIdRoute:
+    AuthenticatedAcademyCertificateCertificateIdRoute,
   AuthenticatedAcademyCourseCourseSlugRoute:
     AuthenticatedAcademyCourseCourseSlugRoute,
   AuthenticatedAcademyLessonLessonIdRoute:
@@ -434,6 +477,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRouteWithChildren,
   ApiChatRoute: ApiChatRoute,
   ApiDevLoginRoute: ApiDevLoginRoute,
+  VerifyCertificateIdRoute: VerifyCertificateIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

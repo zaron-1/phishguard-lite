@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CertificateIssueForm } from "@/components/certificate-issue-form";
 import { getCourse, lessonId as makeLessonId } from "@/lib/academy/catalog";
 import { getAcademyOverview } from "@/lib/academy.functions";
 
@@ -56,10 +57,20 @@ function CoursePage() {
       .filter((item) => item.courseSlug === course.slug)
       .map((item) => [item.moduleIndex, item]),
   );
+  const isAdmin = !!data?.isAdmin;
   const pathLocked =
+    !isAdmin &&
     !!data?.profile?.activePathSlug &&
     data.profile.activePathSlug !== path.slug &&
     !data.profile.pathCompleted;
+  const certificate =
+    (data?.certificates ?? []).find(
+      (item) => item.courseId === course.slug && !item.isTest,
+    ) ?? null;
+  const allAssessmentsPassed = course.modules.every(
+    (_, moduleIndex) => moduleProgress.get(moduleIndex)?.assessmentPassed === true,
+  );
+  const courseComplete = doneCount === allIds.length && allAssessmentsPassed;
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-6">
@@ -92,7 +103,21 @@ function CoursePage() {
             this course.
           </div>
         )}
+        {isAdmin && (
+          <div className="flex items-center gap-2 rounded-lg border border-cyan-500/30 bg-cyan-500/10 p-3 text-sm text-cyan-700 dark:text-cyan-300">
+            <Wrench className="h-4 w-4 shrink-0" /> Admin preview mode: every lesson and
+            assessment is unlocked.
+          </div>
+        )}
       </header>
+
+      {(courseComplete || certificate) && (
+        <CertificateIssueForm
+          courseSlug={course.slug}
+          suggestedName={data?.displayName ?? null}
+          certificate={certificate}
+        />
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Card>
@@ -138,7 +163,7 @@ function CoursePage() {
             {(() => {
               const previousPassed =
                 mi === 0 || moduleProgress.get(mi - 1)?.assessmentPassed === true;
-              const moduleLocked = pathLocked || !previousPassed;
+              const moduleLocked = !isAdmin && (pathLocked || !previousPassed);
               const progress = moduleProgress.get(mi);
               return (
                 <>
