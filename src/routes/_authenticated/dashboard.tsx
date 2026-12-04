@@ -16,7 +16,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { getUserDashboard } from "@/lib/rbac.functions";
+import { getUserDashboard, type MyProfile } from "@/lib/rbac.functions";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
@@ -57,7 +57,7 @@ function Dashboard() {
     queryFn: () => fetchDashboard(),
   });
 
-  const profile = data?.profile ?? {};
+  const profile: Partial<MyProfile> = data?.profile ?? {};
   const recentSearches = data?.recentSearches ?? [];
 
   const stats = [

@@ -63,11 +63,11 @@ export const generateSecurityReport = createServerFn({ method: "POST" })
 
     let content = "";
     try {
-      const { text } = await (Promise.race([
+      const { text } = await Promise.race([
         generateText({
           model,
           temperature: 0,
-          maxTokens: 350,
+          maxOutputTokens: 350,
           messages: [
             { role: "system", content: SYSTEM },
             {
@@ -76,10 +76,10 @@ export const generateSecurityReport = createServerFn({ method: "POST" })
             },
           ],
         }),
-        new Promise<{ text: string }>((_, reject) =>
+        new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error("Report generation timed out after 10s")), 10000)
         ),
-      ]) as { text: string });
+      ]);
       content = text.trim();
     } catch (err) {
       console.error("Report generation failed:", err);
@@ -110,19 +110,22 @@ export const generateSecurityReport = createServerFn({ method: "POST" })
     // Don't await persist — fire and forget so Supabase slowness never blocks the report response.
     let id: string | null = null;
     let createdAt = new Date().toISOString();
-    void context.supabase
-      .from("security_reports")
-      .insert(row)
-      .select("id, created_at")
-      .maybeSingle()
-      .then((result) => {
+    void (async () => {
+      try {
+        const result = await context.supabase
+          .from("security_reports")
+          .insert(row)
+          .select("id, created_at")
+          .maybeSingle();
         if (result.error) console.error("Failed to save report:", result.error.message);
         if (result.data) {
           id = result.data.id;
           createdAt = result.data.created_at;
         }
-      })
-      .catch((error) => console.error("Failed to persist report:", error));
+      } catch (error) {
+        console.error("Failed to persist report:", error);
+      }
+    })();
 
     return {
       id,
