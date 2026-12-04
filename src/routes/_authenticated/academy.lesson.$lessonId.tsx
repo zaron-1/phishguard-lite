@@ -35,6 +35,7 @@ import {
   type LessonStart,
 } from "@/lib/academy.functions";
 import { LessonAudio } from "@/components/lesson-audio";
+import { AiStudyAssistant } from "@/components/ai-study-assistant";
 import type { LessonContent } from "@/lib/academy/generate.server";
 import {
   type LessonOutline,
@@ -409,6 +410,16 @@ function LessonPage() {
           </span>
         </div>
         <h1 className="text-3xl font-bold leading-tight md:text-4xl">{lesson.title}</h1>
+        <div className="pt-1">
+          <AiStudyAssistant
+            lessonId={lessonId}
+            lessonTitle={lesson.title}
+            lessonContent={lesson.content}
+            courseTitle={ref.courseTitle}
+            objectives={lesson.objectives}
+            keyTakeaways={lesson.keyTakeaways}
+          />
+        </div>
         <p className="text-sm text-muted-foreground">{ref.courseTitle} · {ref.pathTitle}</p>
         {import.meta.env.DEV && (
           <Button

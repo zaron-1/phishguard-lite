@@ -2,6 +2,7 @@ import { Link, useRouterState, useNavigate, useRouter } from "@tanstack/react-ro
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
+  Award,
   LogOut,
   LayoutDashboard,
   ShieldCheck,
@@ -39,6 +40,7 @@ const PRIMARY_NAV = [
   { to: "/vault", label: "Vault", icon: KeyRound },
   { to: "/quiz", label: "Quiz", icon: Brain },
   { to: "/academy", label: "Academy", icon: School },
+  { to: "/certificates", label: "Certificates", icon: Award },
   { to: "/tutor", label: "Tutor", icon: GraduationCap },
   { to: "/search-history", label: "History", icon: History },
 ] as const;

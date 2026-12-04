@@ -12,12 +12,13 @@ import {
   Plus,
   KeyRound,
   School,
+  Award,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { AdminCertificatePreview } from "@/components/admin-certificate-preview";
 import { getUserDashboard, type MyProfile } from "@/lib/rbac.functions";
+import { listMyCertificatesFn } from "@/lib/certificates.functions";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
@@ -53,11 +54,17 @@ function profileCompletion(p: { displayName?: string | null; email?: string | nu
 
 function Dashboard() {
   const fetchDashboard = useServerFn(getUserDashboard);
+  const fetchCertificates = useServerFn(listMyCertificatesFn);
   const { data, isLoading } = useQuery({
     queryKey: ["user-dashboard"],
     queryFn: () => fetchDashboard(),
   });
+  const { data: certificates, isLoading: certificatesLoading } = useQuery({
+    queryKey: ["certificate", "mine"],
+    queryFn: () => fetchCertificates(),
+  });
 
+  const certificateCount = (certificates ?? []).filter((certificate) => !certificate.isTest).length;
   const profile: Partial<MyProfile> = data?.profile ?? {};
   const recentSearches = data?.recentSearches ?? [];
 
@@ -151,7 +158,7 @@ function Dashboard() {
       </div>
 
       {/* Quick actions grid */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="fintech-card p-5">
           <CardHeader>
             <CardTitle className="font-bold">Phishing Analyzer</CardTitle>
@@ -211,9 +218,28 @@ function Dashboard() {
             </Button>
           </CardContent>
         </Card>
+        <Card className="fintech-card p-5">
+          <CardHeader>
+            <CardTitle className="font-bold">Certificates</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-2">
+            <p className="text-sm text-muted-foreground mb-4">
+              {certificatesLoading
+                ? "Loading earned certificates…"
+                : `${certificateCount} earned certificate${certificateCount === 1 ? "" : "s"}.`}
+            </p>
+            <Button
+              asChild
+              variant="outline"
+              className="w-full py-3 bg-card border border-border hover:bg-accent"
+            >
+              <Link to="/certificates">
+                <Award className="mr-2 h-4 w-4" /> View certificates
+              </Link>
+            </Button>
+          </CardContent>
+        </Card>
       </div>
-
-      <AdminCertificatePreview />
 
       {/* Recent activity */}
       <Card className="fintech-card p-6 md:p-8">
