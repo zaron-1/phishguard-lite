@@ -22,7 +22,6 @@ import { Route as AuthenticatedSearchHistoryRouteImport } from './routes/_authen
 import { Route as AuthenticatedTutorRouteImport } from './routes/_authenticated/tutor'
 import { Route as AuthenticatedVaultRouteImport } from './routes/_authenticated/vault'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
-import { Route as ApiDevLoginRouteImport } from './routes/api/dev-login'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
 import { Route as VerifyCertificateIdRouteImport } from './routes/verify.$certificateId'
 import { Route as AuthenticatedAcademyIndexRouteImport } from './routes/_authenticated/academy.index'
@@ -97,11 +96,6 @@ const ApiChatRoute = ApiChatRouteImport.update({
   path: '/api/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiDevLoginRoute = ApiDevLoginRouteImport.update({
-  id: '/api/dev-login',
-  path: '/api/dev-login',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const AuthCallbackRoute = AuthCallbackRouteImport.update({
   id: '/callback',
   path: '/callback',
@@ -156,7 +150,6 @@ export interface FileRoutesByFullPath {
   '/tutor': typeof AuthenticatedTutorRoute
   '/vault': typeof AuthenticatedVaultRoute
   '/api/chat': typeof ApiChatRoute
-  '/api/dev-login': typeof ApiDevLoginRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/verify/$certificateId': typeof VerifyCertificateIdRoute
   '/academy/': typeof AuthenticatedAcademyIndexRoute
@@ -178,7 +171,6 @@ export interface FileRoutesByTo {
   '/tutor': typeof AuthenticatedTutorRoute
   '/vault': typeof AuthenticatedVaultRoute
   '/api/chat': typeof ApiChatRoute
-  '/api/dev-login': typeof ApiDevLoginRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/verify/$certificateId': typeof VerifyCertificateIdRoute
   '/academy': typeof AuthenticatedAcademyIndexRoute
@@ -202,7 +194,6 @@ export interface FileRoutesById {
   '/_authenticated/tutor': typeof AuthenticatedTutorRoute
   '/_authenticated/vault': typeof AuthenticatedVaultRoute
   '/api/chat': typeof ApiChatRoute
-  '/api/dev-login': typeof ApiDevLoginRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/verify/$certificateId': typeof VerifyCertificateIdRoute
   '/_authenticated/academy/': typeof AuthenticatedAcademyIndexRoute
@@ -226,7 +217,6 @@ export interface FileRouteTypes {
     | '/tutor'
     | '/vault'
     | '/api/chat'
-    | '/api/dev-login'
     | '/auth/callback'
     | '/verify/$certificateId'
     | '/academy/'
@@ -248,7 +238,6 @@ export interface FileRouteTypes {
     | '/tutor'
     | '/vault'
     | '/api/chat'
-    | '/api/dev-login'
     | '/auth/callback'
     | '/verify/$certificateId'
     | '/academy'
@@ -271,7 +260,6 @@ export interface FileRouteTypes {
     | '/_authenticated/tutor'
     | '/_authenticated/vault'
     | '/api/chat'
-    | '/api/dev-login'
     | '/auth/callback'
     | '/verify/$certificateId'
     | '/_authenticated/academy/'
@@ -286,7 +274,6 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRouteWithChildren
   ApiChatRoute: typeof ApiChatRoute
-  ApiDevLoginRoute: typeof ApiDevLoginRoute
   VerifyCertificateIdRoute: typeof VerifyCertificateIdRoute
 }
 
@@ -381,13 +368,6 @@ declare module '@tanstack/react-router' {
       path: '/api/chat'
       fullPath: '/api/chat'
       preLoaderRoute: typeof ApiChatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/dev-login': {
-      id: '/api/dev-login'
-      path: '/api/dev-login'
-      fullPath: '/api/dev-login'
-      preLoaderRoute: typeof ApiDevLoginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth/callback': {
@@ -498,7 +478,6 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRouteWithChildren,
   ApiChatRoute: ApiChatRoute,
-  ApiDevLoginRoute: ApiDevLoginRoute,
   VerifyCertificateIdRoute: VerifyCertificateIdRoute,
 }
 export const routeTree = rootRouteImport

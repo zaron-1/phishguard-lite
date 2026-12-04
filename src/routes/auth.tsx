@@ -1,8 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
-import { Loader2, AlertTriangle, Mail, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Loader2, Lock, Mail, ShieldCheck, User } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable/index";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -11,35 +10,21 @@ import logo from "@/assets/logo.png";
 export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
-      { title: "Sign in — PhishGuard Lite" },
-      { name: "description", content: "Sign in to PhishGuard Lite with Google or a secure email magic link." },
-      { property: "og:title", content: "Sign in — PhishGuard Lite" },
-      { property: "og:description", content: "Passwordless sign-in with Google or a secure email link." },
+      { title: "Sign in — PhishGuard" },
+      { name: "description", content: "Sign in or create a PhishGuard account with Google, a magic link, or email and password." },
+      { property: "og:title", content: "Sign in — PhishGuard" },
+      { property: "og:description", content: "Continue with Google, receive a magic link, or use email and password." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex" },
     ],
   }),
   ssr: false,
   component: AuthPage,
 });
 
-const LOVABLE_HOSTS = [
-  "lovable.app",
-  "lovableproject.com",
-  "lovableproject-dev.com",
-  "gpt-eng.com",
-  "gptengineer.run",
-];
-
-function isLovableHosted() {
-  const host = window.location.hostname;
-  return LOVABLE_HOSTS.some((zone) => host === zone || host.endsWith(`.${zone}`));
-}
-
-function isLocalHost() {
-  const host = window.location.hostname;
-  return host === "localhost" || host === "127.0.0.1";
-}
+type AuthMode = "sign-in" | "sign-up";
+const PASSWORD_MIN_LENGTH = 8;
 
 function GoogleMark() {
   return (
@@ -52,12 +37,33 @@ function GoogleMark() {
   );
 }
 
+function normalizeEmail(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function isEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function emailErrorMessage(message: string): string {
+  const lower = message.toLowerCase();
+  if (lower.includes("rate limit")) return "Too many emails were sent. Wait a few minutes, then try again.";
+  if (lower.includes("not authorized")) return "The email service can't send to this address. Check SMTP or use Google sign-in.";
+  if (lower.includes("without a link") || lower.includes("no link")) return "The magic-link email template has no link. Fix the email template in Supabase.";
+  return message || "Could not send the sign-in link. Please try again.";
+}
+
 function AuthPage() {
+  const [mode, setMode] = useState<AuthMode>("sign-in");
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [googleLoading, setGoogleLoading] = useState(false);
   const [emailLoading, setEmailLoading] = useState(false);
-  const [localLoading, setLocalLoading] = useState(false);
-  const [email, setEmail] = useState("");
+  const [passwordLoading, setPasswordLoading] = useState(false);
+  const [magicLinkLoading, setMagicLinkLoading] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -66,28 +72,16 @@ function AuthPage() {
     });
   }, []);
 
-  async function signInWithGoogle() {
+  const clearFeedback = () => {
     setError(null);
+    setNotice(null);
+    setSentTo(null);
+  };
+
+  async function signInWithGoogle() {
+    clearFeedback();
     setGoogleLoading(true);
     try {
-      // Lovable's broker only exists at /~oauth/initiate on Lovable-hosted
-      // domains. Everywhere else (localhost, Cloudflare, custom domains)
-      // go straight to Supabase so sign-in doesn't land on a 404.
-      if (isLovableHosted()) {
-        const result = await lovable.auth.signInWithOAuth("google", {
-          redirect_uri: `${window.location.origin}/auth/callback`,
-          extraParams: { prompt: "select_account" },
-        });
-        if (result.error) {
-          setError("Could not sign in with Google. Please try again.");
-          setGoogleLoading(false);
-          return;
-        }
-        if (result.redirected) return;
-        window.location.replace("/dashboard");
-        return;
-      }
-
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
@@ -95,52 +89,57 @@ function AuthPage() {
           queryParams: { prompt: "select_account" },
         },
       });
-      if (!error) return;
-
-      const notConfigured =
-        error.message.includes("provider is not enabled") ||
-        error.message.includes("missing OAuth secret");
-      setError(
-        notConfigured
-          ? "Google sign-in isn't configured for this environment yet. Use the email link instead."
-          : "Could not sign in with Google. Please try again.",
-      );
-      setGoogleLoading(false);
+      if (error) {
+        const notConfigured =
+          error.message.includes("provider is not enabled") || error.message.includes("missing OAuth secret");
+        setError(
+          notConfigured
+            ? "Google sign-in isn't configured for this environment yet. Use magic link or email + password."
+            : "Could not sign in with Google. Please try again.",
+        );
+        setGoogleLoading(false);
+      }
     } catch {
       setError("Could not sign in with Google. Please try again.");
       setGoogleLoading(false);
     }
   }
 
-  function emailErrorMessage(message: string) {
-    const lower = message.toLowerCase();
-    if (lower.includes("rate limit")) {
-      return "Too many sign-in emails were sent. Wait a few minutes, then try again.";
+  async function signInWithPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const address = normalizeEmail(email);
+    if (!address || !password) return;
+
+    clearFeedback();
+    setPasswordLoading(true);
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email: address, password });
+      if (error) {
+        setError(error.message || "Could not sign in. Check your email and password.");
+        return;
+      }
+      window.location.replace("/dashboard");
+    } catch {
+      setError("Could not sign in. Check your email and password.");
+    } finally {
+      setPasswordLoading(false);
     }
-    if (lower.includes("not authorized")) {
-      return "The Supabase email service can't send to this address yet. Configure SMTP in Supabase, or use Google sign-in.";
-    }
-    if (lower.includes("without a link") || lower.includes("no link")) {
-      return "The Supabase email template is empty, so the message has no sign-in link. Use the local dev sign-in below, or fix the Magic Link template in Supabase.";
-    }
-    return message || "Could not send the sign-in link. Please try again.";
   }
 
-  async function signInWithEmail(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const address = email.trim();
+  async function sendMagicLink() {
+    const address = normalizeEmail(email);
     if (!address) return;
+    if (!isEmail(address)) {
+      setError("Enter a valid email address.");
+      return;
+    }
 
-    setError(null);
-    setSentTo(null);
-    setEmailLoading(true);
+    clearFeedback();
+    setMagicLinkLoading(true);
     try {
       const { error } = await supabase.auth.signInWithOtp({
         email: address,
-        options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback`,
-          shouldCreateUser: true,
-        },
+        options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
       });
       if (error) {
         setError(emailErrorMessage(error.message));
@@ -150,50 +149,62 @@ function AuthPage() {
     } catch {
       setError("Could not send the sign-in link. Please try again.");
     } finally {
+      setMagicLinkLoading(false);
+    }
+  }
+
+  async function signUpWithEmail(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = fullName.trim().replace(/\s+/g, " ");
+    const address = normalizeEmail(email);
+    if (!name || !address || !password) return;
+    if (!isEmail(address)) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    if (password.length < PASSWORD_MIN_LENGTH) {
+      setError(`Password must be at least ${PASSWORD_MIN_LENGTH} characters.`);
+      return;
+    }
+
+    clearFeedback();
+    setEmailLoading(true);
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: address,
+        password,
+        options: {
+          emailRedirectTo: `${window.location.origin}/auth/callback`,
+          data: {
+            full_name: name,
+            name,
+            display_name: name,
+          },
+        },
+      });
+      if (error) {
+        setError(error.message || "Could not create your account. Please try again.");
+        return;
+      }
+      if (data.session) {
+        window.location.replace("/dashboard");
+        return;
+      }
+      setNotice("Account created. Check your email to confirm, then sign in.");
+      setPassword("");
+    } catch {
+      setError("Could not create your account. Please try again.");
+    } finally {
       setEmailLoading(false);
     }
   }
 
-  async function signInLocally() {
-    const address = email.trim();
-    if (!address) {
-      setError("Enter your email first, then use local sign-in.");
-      return;
-    }
-
-    setError(null);
-    setSentTo(null);
-    setLocalLoading(true);
-    try {
-      const response = await fetch("/api/dev-login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: address }),
-      });
-      const body = (await response.json().catch(() => ({}))) as {
-        token_hash?: string;
-        type?: "magiclink" | "invite";
-        error?: string;
-      };
-      if (!response.ok || !body.token_hash || !body.type) {
-        throw new Error(body.error ?? "Local sign-in failed");
-      }
-
-      const { error } = await supabase.auth.verifyOtp({
-        token_hash: body.token_hash,
-        type: body.type,
-      });
-      if (error) throw error;
-
-      window.location.replace("/dashboard");
-    } catch (caught) {
-      setError(
-        caught instanceof Error ? caught.message : "Local sign-in failed",
-      );
-    } finally {
-      setLocalLoading(false);
-    }
-  }
+  const heading = mode === "sign-in" ? "Welcome back" : "Create your account";
+  const subheading =
+    mode === "sign-in"
+      ? "Continue with Google, a magic link, or email + password."
+      : "Full name, email, and password. We'll pass your name to your profile.";
+  const busy = googleLoading || passwordLoading || magicLinkLoading || emailLoading;
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-4 py-10">
@@ -207,87 +218,16 @@ function AuthPage() {
       </div>
 
       <div className="w-full max-w-sm rounded-2xl border bg-card/80 p-6 shadow-xl backdrop-blur sm:p-8">
-        <div className="mb-6 flex flex-col items-center text-center">
+        <div className="mb-5 flex flex-col items-center text-center">
           <img src={logo} alt="PhishGuard" width={48} height={48} className="h-12 w-12" />
-          <h1 className="mt-3 text-xl font-bold text-cyber-gradient">PhishGuard Lite</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Welcome back — sign in to continue</p>
-        </div>
-
-        <form onSubmit={signInWithEmail} className="space-y-3">
-          <label htmlFor="email" className="sr-only">
-            Email address
-          </label>
-          <Input
-            id="email"
-            type="email"
-            autoComplete="email"
-            inputMode="email"
-            placeholder="you@example.com"
-            value={email}
-            onChange={(event) => {
-              setEmail(event.target.value);
-              if (error) setError(null);
-              if (sentTo) setSentTo(null);
-            }}
-            disabled={emailLoading}
-            className="h-11"
-            required
-          />
-          <Button
-            type="submit"
-            disabled={emailLoading || !email.trim()}
-            className="h-11 w-full gap-2"
-          >
-            {emailLoading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Mail className="h-4 w-4" />
-            )}
-            {emailLoading ? "Sending link…" : "Email me a sign-in link"}
-          </Button>
-        </form>
-
-        {isLocalHost() && (
-          <button
-            type="button"
-            onClick={signInLocally}
-            disabled={localLoading || !email.trim()}
-            className="mt-3 w-full text-center text-xs font-medium text-primary underline underline-offset-4 disabled:opacity-50"
-          >
-            {localLoading
-              ? "Signing you in…"
-              : "Skip email — sign in locally (dev)"}
-          </button>
-        )}
-
-        {sentTo && (
-          <div className="mt-4 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm">
-            <p className="font-medium text-foreground">Check your inbox</p>
-            <p className="mt-1 text-muted-foreground">
-              We sent a sign-in link to{" "}
-              <span className="font-medium text-foreground">{sentTo}</span>. Click it to
-              continue. Check spam if it doesn't arrive.
-            </p>
-          </div>
-        )}
-
-        {error && (
-          <p className="mt-4 flex items-start gap-2 text-sm text-destructive">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {error}
-          </p>
-        )}
-
-        <div className="my-5 flex items-center gap-3">
-          <span className="h-px flex-1 bg-border" />
-          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            or
-          </span>
-          <span className="h-px flex-1 bg-border" />
+          <h1 className="mt-3 text-xl font-bold text-cyber-gradient">{heading}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{subheading}</p>
         </div>
 
         <Button
+          type="button"
           onClick={signInWithGoogle}
-          disabled={googleLoading}
+          disabled={busy}
           variant="outline"
           className="h-12 w-full gap-3 text-base font-medium"
         >
@@ -295,8 +235,174 @@ function AuthPage() {
           {googleLoading ? "Opening Google…" : "Continue with Google"}
         </Button>
 
+        <div className="my-5 flex items-center gap-3">
+          <span className="h-px flex-1 bg-border" />
+          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">or</span>
+          <span className="h-px flex-1 bg-border" />
+        </div>
+
+        <div className="mb-4 grid grid-cols-2 gap-2" role="tablist" aria-label="Authentication mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "sign-in"}
+            onClick={() => { setMode("sign-in"); clearFeedback(); }}
+            className={`rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${
+              mode === "sign-in" ? "border-primary bg-primary/10 text-primary" : "border-border hover:bg-muted"
+            }`}
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "sign-up"}
+            onClick={() => { setMode("sign-up"); clearFeedback(); }}
+            className={`rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${
+              mode === "sign-up" ? "border-primary bg-primary/10 text-primary" : "border-border hover:bg-muted"
+            }`}
+          >
+            Create Account
+          </button>
+        </div>
+
+        {mode === "sign-in" ? (
+          <div className="space-y-4">
+            <form onSubmit={signInWithPassword} className="space-y-3">
+              <div className="space-y-1.5">
+                <label htmlFor="email" className="block text-sm font-medium">Email</label>
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    id="email"
+                    type="email"
+                    autoComplete="email"
+                    inputMode="email"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(event) => { setEmail(event.target.value); clearFeedback(); }}
+                    disabled={busy}
+                    className="h-11 pl-9"
+                    required
+                  />
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="password" className="block text-sm font-medium">Password</label>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    id="password"
+                    type="password"
+                    autoComplete="current-password"
+                    placeholder="Your password"
+                    value={password}
+                    onChange={(event) => { setPassword(event.target.value); clearFeedback(); }}
+                    disabled={busy}
+                    className="h-11 pl-9"
+                    required
+                  />
+                </div>
+              </div>
+              <Button type="submit" disabled={busy || !email.trim() || !password} className="h-11 w-full">
+                {passwordLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                {passwordLoading ? "Signing in…" : "Sign in with email + password"}
+              </Button>
+            </form>
+
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={sendMagicLink}
+              disabled={busy || !email.trim()}
+              className="h-11 w-full gap-2"
+            >
+              {magicLinkLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />}
+              {magicLinkLoading ? "Sending link…" : "Email me a magic link"}
+            </Button>
+
+            {sentTo && (
+              <div className="rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm" aria-live="polite">
+                <p className="font-medium text-foreground">Check your email for your login link</p>
+                <p className="mt-1 text-muted-foreground">
+                  We sent a passwordless link to <span className="font-medium text-foreground">{sentTo}</span>. Check spam if it doesn't arrive.
+                </p>
+              </div>
+            )}
+          </div>
+        ) : (
+          <form onSubmit={signUpWithEmail} className="space-y-3">
+            <div className="space-y-1.5">
+              <label htmlFor="full-name" className="block text-sm font-medium">Full name</label>
+              <div className="relative">
+                <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="full-name"
+                  type="text"
+                  autoComplete="name"
+                  placeholder="Your full name"
+                  value={fullName}
+                  onChange={(event) => { setFullName(event.target.value); clearFeedback(); }}
+                  disabled={busy}
+                  className="h-11 pl-9"
+                  required
+                  minLength={2}
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="email" className="block text-sm font-medium">Email</label>
+              <div className="relative">
+                <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="email"
+                  type="email"
+                  autoComplete="email"
+                  inputMode="email"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(event) => { setEmail(event.target.value); clearFeedback(); }}
+                  disabled={busy}
+                  className="h-11 pl-9"
+                  required
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="password" className="block text-sm font-medium">Password</label>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="password"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder="At least 8 characters"
+                  value={password}
+                  onChange={(event) => { setPassword(event.target.value); clearFeedback(); }}
+                  disabled={busy}
+                  className="h-11 pl-9"
+                  required
+                  minLength={PASSWORD_MIN_LENGTH}
+                />
+              </div>
+            </div>
+            <Button type="submit" disabled={busy || fullName.trim().length < 2 || !email.trim() || password.length < PASSWORD_MIN_LENGTH} className="h-11 w-full">
+              {emailLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              {emailLoading ? "Creating account…" : "Create account"}
+            </Button>
+          </form>
+        )}
+
+        {notice && <p className="mt-4 text-sm text-muted-foreground" aria-live="polite">{notice}</p>}
+        {error && (
+          <p className="mt-4 flex items-start gap-2 text-sm text-destructive" role="alert">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {error}
+          </p>
+        )}
+
         <p className="mt-6 flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground">
-          <ShieldCheck className="h-3.5 w-3.5" /> Passwordless sign-in — we never see your password.
+          <ShieldCheck className="h-3.5 w-3.5" />
+          Google, magic link, or email + password only.
         </p>
       </div>
     </div>
