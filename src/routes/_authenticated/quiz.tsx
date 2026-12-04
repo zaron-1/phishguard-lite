@@ -1,13 +1,20 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
-import { Brain, Loader2, CheckCircle2, XCircle, ArrowRight, RotateCcw } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Brain, Loader2, CheckCircle2, XCircle, ArrowRight, RotateCcw, Flag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { generateQuizQuestion, type QuizQuestion } from "@/lib/quiz.functions";
+import {
+  generateQuizBatch,
+  dedupeQuestions,
+  normalizeQuestionText,
+  type QuizBatch,
+  type QuizQuestion,
+  type Difficulty,
+} from "@/lib/quiz.functions";
 
 export const Route = createFileRoute("/_authenticated/quiz")({
   head: () => ({
@@ -31,8 +38,6 @@ export const Route = createFileRoute("/_authenticated/quiz")({
   component: Quiz,
 });
 
-type Difficulty = "Beginner" | "Intermediate" | "Advanced";
-
 const DIFFICULTIES: { level: Difficulty; description: string }[] = [
   { level: "Beginner", description: "Core concepts and everyday safety basics." },
   { level: "Intermediate", description: "Practical defenses and common attack patterns." },
@@ -43,44 +48,118 @@ function Quiz() {
   const [difficulty, setDifficulty] = useState<Difficulty | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [score, setScore] = useState({ correct: 0, total: 0 });
+  const [queue, setQueue] = useState<QuizQuestion[]>([]);
+  const [index, setIndex] = useState(0);
+  const [asked, setAsked] = useState<string[]>([]);
+  const [usedFallback, setUsedFallback] = useState(false);
+  const [error, setError] = useState(false);
+  const [ended, setEnded] = useState(false);
+  const pendingRef = useRef(false);
+  const askedRef = useRef<string[]>([]);
+  const difficultyRef = useRef<Difficulty | null>(null);
 
-  const generate = useServerFn(generateQuizQuestion);
+  const generate = useServerFn(generateQuizBatch);
 
-  const mutation = useMutation<QuizQuestion, Error, Difficulty>({
-    mutationFn: (level) => generate({ data: { difficulty: level } }),
-    onError: (err) => toast.error(err.message || "Could not load question."),
+  const mutation = useMutation<QuizBatch, Error, string[]>({
+    mutationFn: (recent) => generate({ data: { difficulty: difficultyRef.current!, recentQuestions: recent } }),
+    onSuccess: (batch) => {
+      setUsedFallback(batch.usedFallback);
+      setQueue((prev) => {
+        const existing = [
+          ...prev.map((q) => normalizeQuestionText(q.question)),
+          ...askedRef.current,
+        ];
+        const fresh = dedupeQuestions(batch.questions, existing);
+        return prev.length === 0 ? fresh : [...prev, ...fresh];
+      });
+      setError(false);
+      pendingRef.current = false;
+    },
+    onError: () => {
+      setError(true);
+      pendingRef.current = false;
+      toast.error("Could not load questions.");
+    },
   });
 
-  const question = mutation.data;
+  const fetchBatch = useCallback(
+    (recent: string[]) => {
+      if (pendingRef.current || !difficultyRef.current) return;
+      pendingRef.current = true;
+      mutation.mutate(recent);
+    },
+    [mutation],
+  );
+
+  const question = queue[index];
   const answered = selected !== null;
 
+  // Prefetch when 2 questions remain in the current batch.
+  useEffect(() => {
+    if (!difficulty || ended || error || !question) return;
+    const remaining = queue.length - index - 1;
+    if (remaining <= 2 && !pendingRef.current) {
+      const recent = [...asked, question.question].slice(-20);
+      fetchBatch(recent);
+    }
+  }, [difficulty, ended, error, question, queue.length, index, asked, fetchBatch]);
+
   const start = (level: Difficulty) => {
+    difficultyRef.current = level;
+    askedRef.current = [];
     setDifficulty(level);
     setScore({ correct: 0, total: 0 });
     setSelected(null);
-    mutation.mutate(level);
+    setQueue([]);
+    setIndex(0);
+    setAsked([]);
+    setUsedFallback(false);
+    setEnded(false);
+    setError(false);
+    pendingRef.current = false;
+    mutation.reset();
+    fetchBatch([]);
   };
 
-  const choose = (index: number) => {
+  const choose = (i: number) => {
     if (answered || !question) return;
-    setSelected(index);
+    setSelected(i);
     setScore((s) => ({
-      correct: s.correct + (index === question.correctIndex ? 1 : 0),
+      correct: s.correct + (i === question.correctIndex ? 1 : 0),
       total: s.total + 1,
     }));
+    const nextAsked = [...askedRef.current, question.question].slice(-20);
+    askedRef.current = nextAsked;
+    setAsked(nextAsked);
   };
 
   const next = () => {
-    if (!difficulty) return;
-    setSelected(null);
-    mutation.mutate(difficulty);
+    if (!question) return;
+    const nextIndex = index + 1;
+    if (nextIndex < queue.length) {
+      setIndex(nextIndex);
+      setSelected(null);
+    } else {
+      fetchBatch([...asked, question.question].slice(-20));
+      setIndex(nextIndex);
+      setSelected(null);
+    }
   };
 
   const reset = () => {
+    difficultyRef.current = null;
+    askedRef.current = [];
     setDifficulty(null);
     setSelected(null);
     mutation.reset();
     setScore({ correct: 0, total: 0 });
+    setQueue([]);
+    setIndex(0);
+    setAsked([]);
+    setUsedFallback(false);
+    setEnded(false);
+    setError(false);
+    pendingRef.current = false;
   };
 
   if (!difficulty) {
@@ -111,6 +190,34 @@ function Quiz() {
     );
   }
 
+  if (ended) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-6">
+        <div className="flex items-center gap-2">
+          <Brain className="h-6 w-6 text-primary" />
+          <h1 className="text-2xl font-bold">Cybersecurity Quiz</h1>
+          <Badge variant="secondary">{difficulty}</Badge>
+        </div>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Final score</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm">
+              You answered <span className="font-bold">{score.correct}</span> of{" "}
+              <span className="font-bold">{score.total}</span> correctly.
+            </p>
+            <div className="flex gap-2">
+              <Button onClick={reset} className="w-full sm:w-auto">
+                Start again
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -123,13 +230,31 @@ function Quiz() {
           <span className="text-sm text-muted-foreground">
             Score: {score.correct}/{score.total}
           </span>
+          <Button variant="ghost" size="sm" onClick={() => setEnded(true)}>
+            <Flag className="h-4 w-4" /> End quiz
+          </Button>
           <Button variant="ghost" size="sm" onClick={reset}>
             <RotateCcw className="h-4 w-4" /> Change
           </Button>
         </div>
       </div>
 
-      {mutation.isPending && !question && (
+      {usedFallback && (
+        <p className="text-xs text-muted-foreground">AI unavailable, using practice bank</p>
+      )}
+
+      {error && (
+        <Card>
+          <CardContent className="space-y-3 p-6 text-center">
+            <p className="text-sm text-muted-foreground">Couldn't load questions. Please try again.</p>
+            <Button onClick={() => fetchBatch(asked.slice(-20))} className="w-full sm:w-auto">
+              Retry
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {(mutation.isPending || (!question && !error)) && (
         <div className="flex items-center justify-center gap-2 py-16 text-muted-foreground">
           <Loader2 className="h-5 w-5 animate-spin" /> Generating question…
         </div>
@@ -179,12 +304,8 @@ function Quiz() {
                   </span>
                   {question.explanation}
                 </div>
-                <Button onClick={next} disabled={mutation.isPending} className="w-full sm:w-auto">
-                  {mutation.isPending ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <ArrowRight className="h-4 w-4" />
-                  )}
+                <Button onClick={next} className="w-full sm:w-auto">
+                  <ArrowRight className="h-4 w-4" />
                   Next Question
                 </Button>
               </div>

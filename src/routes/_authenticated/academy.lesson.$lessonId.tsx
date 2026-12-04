@@ -1,8 +1,9 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import { markdownComponents } from "@/components/markdown-table";
 import {
   ArrowLeft,
   Bookmark,
@@ -11,28 +12,38 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Headphones,
   Loader2,
   Lock,
   Play,
   RotateCcw,
   Sparkles,
-  Volume2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
 import { getLessonRef, getCourse, neighbours } from "@/lib/academy/catalog";
 import {
-  getAcademyLesson,
+  startAcademyLesson,
+  regenerateAcademyLesson as regenerateLesson,
+  writeAcademySectionFn,
+  finalizeAcademyLesson,
   getAcademyOverview,
-  narrateLesson,
   saveLessonQuizResult,
   setLessonProgress,
   toggleLessonBookmark,
+  type LessonStart,
 } from "@/lib/academy.functions";
+import { LessonAudio } from "@/components/lesson-audio";
+import type { LessonContent } from "@/lib/academy/generate.server";
+import {
+  type LessonOutline,
+  type DraftSection,
+  buildAudioText,
+  estimateReadMinutes,
+  wordCount,
+  headingsFromContent,
+} from "@/lib/academy/lesson-builder";
 
 export const Route = createFileRoute("/_authenticated/academy/lesson/$lessonId")({
   head: ({ params }) => {
@@ -67,33 +78,35 @@ function LessonPage() {
   if (!ref) throw notFound();
 
   const qc = useQueryClient();
-  const loadLesson = useServerFn(getAcademyLesson);
+  const startLesson = useServerFn(startAcademyLesson);
+  const writeSection = useServerFn(writeAcademySectionFn);
+  const finalize = useServerFn(finalizeAcademyLesson);
   const loadOverview = useServerFn(getAcademyOverview);
   const saveProgress = useServerFn(setLessonProgress);
   const bookmarkLesson = useServerFn(toggleLessonBookmark);
-  const narrate = useServerFn(narrateLesson);
   const saveQuiz = useServerFn(saveLessonQuizResult);
 
-  const {
-    data: lesson,
-    isLoading,
-    error: lessonError,
-    refetch,
-  } = useQuery({
-    queryKey: ["academy", "lesson", lessonId],
-    queryFn: () => loadLesson({ data: { lessonId } }),
-    retry: false,
-  });
   const { data: overview } = useQuery({
     queryKey: ["academy", "overview"],
     queryFn: () => loadOverview(),
   });
 
+  const [lesson, setLesson] = useState<LessonContent | null>(null);
+  const [outline, setOutline] = useState<LessonOutline | null>(null);
+  const [sections, setSections] = useState<DraftSection[]>([]);
+  const [progressText, setProgressText] = useState("Preparing your lesson…");
+  const [buildError, setBuildError] = useState<string | null>(null);
+  const [lockError, setLockError] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const [pollExpired, setPollExpired] = useState(false);
   const [selected, setSelected] = useState<Record<number, number>>({});
   const [submitted, setSubmitted] = useState(false);
   const [bookmarked, setBookmarked] = useState(false);
-  const [audioUrl, setAudioUrl] = useState<string | null>(null);
-  const audioRef = useRef<HTMLAudioElement>(null);
+
+  // Refs for StrictMode / re-render guard and single-flight polling.
+  const startedLessonRef = useRef<string | null>(null);
+  const pollInFlightRef = useRef(false);
+  const pollTimerRef = useRef<number | null>(null);
 
   const { prev, next } = neighbours(lessonId);
   const course = getCourse(ref.courseSlug)?.course;
@@ -105,54 +118,130 @@ function LessonPage() {
     setBookmarked(bookmarkExists);
   }, [bookmarkExists]);
 
+  // Progressive build: cache hit returns instantly; otherwise resume/build
+  // one section at a time. No automatic retry on failure.
+  const runBuild = useCallback(
+    async (existingOutline?: LessonOutline, existingSections?: DraftSection[]) => {
+      setBuildError(null);
+      setLockError(null);
+      setWaiting(false);
+      setPollExpired(false);
+      try {
+        let currentOutline = existingOutline ?? outline;
+        let currentSections = existingSections ?? sections;
+        if (!currentOutline) {
+          const started: LessonStart = await startLesson({ data: { lessonId } });
+          if (started.kind === "cached") {
+            setLesson(started.lesson);
+            setProgressText("");
+            return;
+          }
+          if (started.kind === "waiting") {
+            setWaiting(true);
+            setProgressText("");
+            return;
+          }
+          currentOutline = started.draft.outline;
+          currentSections = started.draft.sections ?? [];
+          setOutline(currentOutline);
+          setSections(currentSections);
+        }
+
+        const sorted = [...currentSections].sort((a, b) => a.index - b.index);
+        for (let i = sorted.length; i < currentOutline.sections.length; i++) {
+          setProgressText(`Writing section ${i + 1} of ${currentOutline.sections.length}`);
+          const previousSummaries = sorted.slice(-8).map((s) => s.summary).filter(Boolean);
+          const section = await writeSection({
+            data: { lessonId, index: i, outline: currentOutline, previousSummaries },
+          });
+          sorted.push(section);
+          setSections([...sorted]); // finished sections show right away
+        }
+
+        setProgressText("Finishing your lesson…");
+        const final = await finalize({ data: { lessonId } });
+        setLesson(final);
+        setProgressText("");
+      } catch (e) {
+        const message = e instanceof Error ? e.message : "The lesson could not be built.";
+        const locked =
+          message === "Pass the previous module assessment first." ||
+          message === "Finish your active learning path before opening another path.";
+        if (locked) setLockError(message);
+        else setBuildError(message);
+      }
+    },
+    [lessonId, outline, sections, startLesson, writeSection, finalize],
+  );
+
+  // Poll while another build is in progress. Single-flight, chained timeouts,
+  // capped at 5 minutes, cleared on unmount or lesson change.
+  const pollOnce = useCallback(async () => {
+    if (pollInFlightRef.current) return;
+    pollInFlightRef.current = true;
+    try {
+      const started: LessonStart = await startLesson({ data: { lessonId } });
+      if (started.kind === "cached") {
+        setLesson(started.lesson);
+        setWaiting(false);
+        return;
+      }
+      if (started.kind === "resume") {
+        setWaiting(false);
+        void runBuild(started.draft.outline, started.draft.sections);
+        return;
+      }
+      // still waiting → schedule the next single call
+      pollTimerRef.current = window.setTimeout(() => void pollOnce(), 3000);
+    } catch (e) {
+      // A start failure while polling is terminal: show the error instead of
+      // spinning forever with no retry.
+      const message = e instanceof Error ? e.message : "The lesson could not be built.";
+      const locked =
+        message === "Pass the previous module assessment first." ||
+        message === "Finish your active learning path before opening another path.";
+      setWaiting(false);
+      setPollExpired(false);
+      if (locked) setLockError(message);
+      else setBuildError(message);
+    } finally {
+      pollInFlightRef.current = false;
+    }
+  }, [lessonId, startLesson, runBuild]);
+
   useEffect(() => {
+    if (!waiting || pollExpired) return;
+    const deadline = window.setTimeout(() => setPollExpired(true), 5 * 60_000);
+    pollTimerRef.current = window.setTimeout(() => void pollOnce(), 3000);
+    return () => {
+      window.clearTimeout(deadline);
+      if (pollTimerRef.current !== null) window.clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    };
+  }, [waiting, pollExpired, pollOnce]);
+
+  useEffect(() => {
+    // StrictMode double-mount for the SAME lesson must not start twice;
+    // navigating to a different lesson must start a fresh build.
+    if (startedLessonRef.current === lessonId) return;
+    startedLessonRef.current = lessonId;
+    if (pollTimerRef.current !== null) window.clearTimeout(pollTimerRef.current);
+    pollTimerRef.current = null;
+    pollInFlightRef.current = false;
+    setLesson(null);
+    setOutline(null);
+    setSections([]);
     setSelected({});
     setSubmitted(false);
-    audioRef.current?.pause();
-    setAudioUrl((previous) => {
-      if (previous) URL.revokeObjectURL(previous);
-      return null;
-    });
+    setBuildError(null);
+    setLockError(null);
+    setWaiting(false);
+    setPollExpired(false);
+    setProgressText("Preparing your lesson…");
+    void runBuild();
+    // runBuild is intentionally omitted — state is managed inside it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lessonId]);
-
-  useEffect(() => {
-    return () => {
-      if (audioUrl) URL.revokeObjectURL(audioUrl);
-    };
-  }, [audioUrl]);
-
-  const narrationMutation = useMutation({
-    mutationFn: () => narrate({ data: { lessonId } }),
-    onSuccess: ({ audioBase64 }) => {
-      window.localStorage.setItem(`phishguard:academy:narration:${lessonId}`, audioBase64);
-      const bytes = Uint8Array.from(atob(audioBase64), (char) => char.charCodeAt(0));
-      const url = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
-      setAudioUrl((previous) => {
-        if (previous) URL.revokeObjectURL(previous);
-        return url;
-      });
-      window.setTimeout(() => void audioRef.current?.play(), 0);
-    },
-    onError: (error: Error) => toast.error(error.message || "Narration is unavailable right now."),
-  });
-
-  useEffect(() => {
-    if (!lesson) return;
-    const cacheKey = `phishguard:academy:narration:${lessonId}`;
-    const cachedAudio = lesson.narrationAudioBase64 || window.localStorage.getItem(cacheKey);
-    if (cachedAudio) {
-      if (!lesson.narrationAudioBase64) window.localStorage.setItem(cacheKey, cachedAudio);
-      const bytes = Uint8Array.from(atob(cachedAudio), (char) => char.charCodeAt(0));
-      const url = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
-      setAudioUrl((previous) => {
-        if (previous) URL.revokeObjectURL(previous);
-        return url;
-      });
-      window.setTimeout(() => void audioRef.current?.play().catch(() => undefined), 0);
-      return;
-    }
-    narrationMutation.mutate();
-  }, [lesson, lessonId]);
 
   const progressMutation = useMutation({
     mutationFn: (completedValue: boolean) =>
@@ -201,56 +290,87 @@ function LessonPage() {
     }
   };
 
-  if (lessonError && !lesson) {
-    const message =
-      lessonError instanceof Error ? lessonError.message : "This lesson could not be loaded.";
-    const moduleLocked = message === "Pass the previous module assessment first.";
-    const pathLocked = message === "Finish your active learning path before opening another path.";
+  const audioText = useMemo(() => (lesson ? buildAudioText(lesson.content) : ""), [lesson]);
+  const words = useMemo(() => (lesson ? wordCount(lesson.content) : 0), [lesson]);
+  const estimatedMinutes = useMemo(() => estimateReadMinutes(words), [words]);
 
+  if (waiting) {
     return (
       <section className="mx-auto flex min-h-[50vh] max-w-4xl flex-col items-center justify-center gap-4 text-center">
-        {(moduleLocked || pathLocked) && <Lock className="h-6 w-6 text-muted-foreground" />}
+        {!pollExpired ? (
+          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        ) : null}
         <h1 className="text-xl font-semibold">
-          {moduleLocked || pathLocked ? "Lesson locked" : "Lesson could not be loaded"}
+          {pollExpired ? "Still busy" : "Another build is in progress, checking again…"}
         </h1>
-        <p role="alert" className="max-w-md text-sm text-muted-foreground">
-          {message}
+        <p className="max-w-md text-sm text-muted-foreground">
+          {pollExpired
+            ? "The other build is taking longer than expected. You can keep waiting or retry now."
+            : "We'll show the lesson as soon as it's ready."}
         </p>
-        <div className="flex flex-wrap justify-center gap-2">
-          {moduleLocked ? (
-            <Button asChild>
-              <Link
-                to="/academy/assessment/$courseSlug/$moduleIndex"
-                params={{ courseSlug: ref.courseSlug, moduleIndex: String(ref.moduleIndex - 1) }}
-              >
-                Previous module assessment
-              </Link>
-            </Button>
-          ) : pathLocked ? (
-            <Button asChild>
-              <Link to="/academy">Active learning path</Link>
-            </Button>
-          ) : (
-            <Button onClick={() => void refetch()}>
-              <RotateCcw className="mr-2 h-4 w-4" />
-              Try again
-            </Button>
-          )}
-          <Button asChild variant="outline">
-            <Link to="/academy/course/$courseSlug" params={{ courseSlug: ref.courseSlug }}>
-              <ArrowLeft className="mr-2 h-4 w-4" />
-              Back to course
-            </Link>
-          </Button>
-        </div>
+        <Button
+          onClick={() => {
+            setPollExpired(false);
+            setWaiting(false);
+            void runBuild(outline ?? undefined, sections);
+          }}
+        >
+          <RotateCcw className="mr-2 h-4 w-4" /> Retry
+        </Button>
+        <Button asChild variant="outline">
+          <Link to="/academy/course/$courseSlug" params={{ courseSlug: ref.courseSlug }}>
+            <ArrowLeft className="mr-2 h-4 w-4" /> Back to course
+          </Link>
+        </Button>
       </section>
     );
   }
 
-  if (isLoading || !lesson) {
+  if (lockError) {
     return (
-      <div className="mx-auto flex min-h-[50vh] max-w-4xl items-center justify-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" /> Writing your lesson…
+      <section className="mx-auto flex min-h-[50vh] max-w-4xl flex-col items-center justify-center gap-4 text-center">
+        <h1 className="text-xl font-semibold">This lesson is locked</h1>
+        <p role="alert" className="max-w-md text-sm text-muted-foreground">
+          {lockError}
+        </p>
+        <Button asChild variant="outline">
+          <Link to="/academy">
+            <ArrowLeft className="mr-2 h-4 w-4" /> Back to academy
+          </Link>
+        </Button>
+      </section>
+    );
+  }
+
+  if (buildError) {
+    return (
+      <section className="mx-auto flex min-h-[50vh] max-w-4xl flex-col items-center justify-center gap-4 text-center">
+        <h1 className="text-xl font-semibold">Lesson could not be built</h1>
+        <p role="alert" className="max-w-md text-sm text-muted-foreground">
+          {buildError}
+        </p>
+        <Button onClick={() => void runBuild(outline ?? undefined, sections)}>
+          <RotateCcw className="mr-2 h-4 w-4" /> Retry from here
+        </Button>
+        <Button asChild variant="outline">
+          <Link to="/academy/course/$courseSlug" params={{ courseSlug: ref.courseSlug }}>
+            <ArrowLeft className="mr-2 h-4 w-4" /> Back to course
+          </Link>
+        </Button>
+      </section>
+    );
+  }
+
+  if (!lesson) {
+    return (
+      <div className="mx-auto flex min-h-[50vh] max-w-4xl flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
+        <Loader2 className="h-5 w-5 animate-spin" />
+        <span>{progressText}</span>
+        {sections.length > 0 && (
+          <p className="text-xs">
+            {sections.length} of {outline?.sections.length ?? 7} sections written — showing them as they finish.
+          </p>
+        )}
       </div>
     );
   }
@@ -272,24 +392,7 @@ function LessonPage() {
             onClick={() => bookmarkMutation.mutate()}
             disabled={bookmarkMutation.isPending}
           >
-            {bookmarked ? (
-              <BookmarkCheck className="h-5 w-5 text-primary" />
-            ) : (
-              <Bookmark className="h-5 w-5" />
-            )}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => narrationMutation.mutate()}
-            disabled={narrationMutation.isPending}
-          >
-            {narrationMutation.isPending ? (
-              <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-            ) : (
-              <Headphones className="mr-1.5 h-4 w-4" />
-            )}
-            Listen
+            {bookmarked ? <BookmarkCheck className="h-5 w-5 text-primary" /> : <Bookmark className="h-5 w-5" />}
           </Button>
         </div>
       </div>
@@ -300,18 +403,46 @@ function LessonPage() {
           <span>{ref.moduleTitle}</span>
           <span>·</span>
           <span>Lesson {ref.index + 1}</span>
+          <span>·</span>
+          <span>
+            {words} words · ~{estimatedMinutes} min read / audio at 150 wpm
+          </span>
         </div>
         <h1 className="text-3xl font-bold leading-tight md:text-4xl">{lesson.title}</h1>
-        <p className="text-sm text-muted-foreground">
-          {ref.courseTitle} · {ref.pathTitle}
-        </p>
-        {audioUrl && (
-          <div className="flex items-center gap-3 rounded-lg border bg-card p-3">
-            <Volume2 className="h-4 w-4 shrink-0 text-primary" />
-            <audio ref={audioRef} src={audioUrl} controls className="h-9 w-full" />
-          </div>
+        <p className="text-sm text-muted-foreground">{ref.courseTitle} · {ref.pathTitle}</p>
+        {import.meta.env.DEV && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              startedLessonRef.current = null;
+              setLesson(null);
+              setOutline(null);
+              setSections([]);
+              void regenerateLesson({ data: { lessonId } }).then(() => {
+                startedLessonRef.current = null;
+                void runBuild();
+              });
+            }}
+          >
+            <RotateCcw className="mr-1.5 h-4 w-4" /> Regenerate lesson (dev)
+          </Button>
         )}
       </header>
+
+      {lesson.content && (
+        <LessonAudio
+          lessonId={lessonId}
+          text={audioText}
+          outline={
+            outline ?? {
+              sections: headingsFromContent(lesson.content).map((title) => ({ title, goal: "" })),
+              objectives: [], keyTakeaways: [], glossary: [], tools: [], knowledgeCheck: [],
+            }
+          }
+          estimatedMinutes={estimatedMinutes}
+        />
+      )}
 
       {lesson.objectives.length > 0 && (
         <Card className="border-primary/25 bg-primary/5">
@@ -333,7 +464,7 @@ function LessonPage() {
       )}
 
       <article className="prose prose-sm max-w-none dark:prose-invert md:prose-base">
-        <ReactMarkdown>{lesson.content}</ReactMarkdown>
+        <ReactMarkdown components={markdownComponents}>{lesson.content}</ReactMarkdown>
       </article>
 
       {lesson.keyTakeaways.length > 0 && (
@@ -393,18 +524,11 @@ function LessonPage() {
                         key={option}
                         type="button"
                         variant={
-                          isCorrect
-                            ? "default"
-                            : isWrong
-                              ? "destructive"
-                              : isAnswer
-                                ? "secondary"
-                                : "outline"
+                          isCorrect ? "default" : isWrong ? "destructive" : isAnswer ? "secondary" : "outline"
                         }
                         className="h-auto min-h-10 w-full justify-start whitespace-normal py-2 text-left"
                         onClick={() =>
-                          !submitted &&
-                          setSelected((previous) => ({ ...previous, [index]: optionIndex }))
+                          !submitted && setSelected((previous) => ({ ...previous, [index]: optionIndex }))
                         }
                         disabled={submitted}
                       >
@@ -416,9 +540,7 @@ function LessonPage() {
                     );
                   })}
                   {submitted && (
-                    <p
-                      className={`pt-2 text-sm ${correct ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}`}
-                    >
+                    <p className={`pt-2 text-sm ${correct ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}`}>
                       {correct ? "Correct. " : "Not quite. "}
                       {question.explanation}
                     </p>
@@ -434,10 +556,7 @@ function LessonPage() {
           ) : (
             <div className="flex flex-wrap items-center gap-3">
               <div className="rounded-lg border bg-card px-4 py-2 text-sm">
-                Score:{" "}
-                <strong>
-                  {quizResult.score}/{quizResult.total}
-                </strong>
+                Score: <strong>{quizResult.score}/{quizResult.total}</strong>
               </div>
               <Button
                 variant="outline"
@@ -460,9 +579,7 @@ function LessonPage() {
               <ChevronLeft className="mr-1.5 h-4 w-4" /> Previous
             </Link>
           ) : (
-            <span>
-              <ChevronLeft className="mr-1.5 h-4 w-4" /> Previous
-            </span>
+            <span><ChevronLeft className="mr-1.5 h-4 w-4" /> Previous</span>
           )}
         </Button>
         <Button
@@ -483,9 +600,7 @@ function LessonPage() {
               Next <ChevronRight className="ml-1.5 h-4 w-4" />
             </Link>
           ) : (
-            <span>
-              Next <ChevronRight className="ml-1.5 h-4 w-4" />
-            </span>
+            <span>Next <ChevronRight className="ml-1.5 h-4 w-4" /></span>
           )}
         </Button>
       </div>

@@ -4,13 +4,15 @@
   "sideEffects": false,
   "type": "module",
   "scripts": {
-    "dev": "vite dev",
+    "dev": "node --env-file=.env ./node_modules/vite/bin/vite.js dev --port 5501",
     "build": "vite build",
     "build:dev": "vite build --mode development",
-    "start": "node scripts/prepare-preview-env.mjs && wrangler dev -c .output/server/wrangler.json --port 5500",
-    "preview": "npm run build && npm start",
+    "start": "npm run dev",
+    "preview": "npm run dev",
     "lint": "eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "test": "node --experimental-strip-types src/lib/academy/academy.tests.ts && node --experimental-strip-types src/lib/academy/lesson-claims.tests.ts && node --experimental-strip-types src/lib/quiz.tests.ts && node --experimental-strip-types src/lib/phishing.tests.ts && node --experimental-strip-types src/lib/ai-gateway.tests.ts",
+    "check:supabase-key": "node scripts/check-supabase-key.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^2.0.48",

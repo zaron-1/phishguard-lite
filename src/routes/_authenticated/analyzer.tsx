@@ -22,6 +22,50 @@ import { analyzeUrl, type AnalysisResult, type AnalysisCheck, type VerdictTier }
 import { getMySearchHistory, addSearchHistory } from "@/lib/rbac.functions";
 import { SecurityReportDialog } from "@/components/security-report-dialog";
 
+type VerificationStatus =
+  | "Verified"
+  | "Clean"
+  | "Malicious"
+  | "Suspicious"
+  | "Inconclusive"
+  | "Not configured"
+  | "Access restricted"
+  | "Verification incomplete";
+
+type VerificationCoverage = "complete" | "partial" | "none";
+
+interface RedirectHop {
+  url: string;
+  status: number | null;
+  classification: string;
+  method: "HEAD" | "GET";
+}
+
+interface RedirectVerification {
+  completed: boolean;
+  finalUrl: string | null;
+  hopCount: number;
+  loopDetected: boolean;
+  limitReached: boolean;
+  ssrfBlocked: boolean;
+  reason: string;
+  hops: RedirectHop[];
+  chain: string[];
+}
+
+/**
+ * Local projection of the analyzer result that includes the verification
+ * fields. The shared helper adds these to AnalysisResult; keeping the view
+ * here makes this route type-safe while that contract is rolling out.
+ */
+type AnalyzerResult = AnalysisResult & {
+  threatScore?: number;
+  verificationStatus?: VerificationStatus;
+  verificationCoverage?: VerificationCoverage;
+  verificationNotes?: string[];
+  redirectVerification?: RedirectVerification;
+};
+
 export const Route = createFileRoute("/_authenticated/analyzer")({
   head: () => ({
     meta: [
@@ -64,11 +108,77 @@ const VERDICT_BADGE: Record<VerdictTier, { variant: string; label: string }> = {
   Inconclusive: { variant: "outline", label: "Inconclusive" },
 };
 
+const VERIFICATION_BADGE: Record<
+  VerificationStatus,
+  {
+    label: string;
+    variant: "default" | "secondary" | "destructive" | "outline";
+    className: string;
+  }
+> = {
+  Verified: {
+    label: "Verified",
+    variant: "default",
+    className: "bg-green-600 hover:bg-green-600/80",
+  },
+  Clean: {
+    label: "Clean",
+    variant: "default",
+    className: "bg-emerald-600 hover:bg-emerald-600/80",
+  },
+  Malicious: {
+    label: "Malicious",
+    variant: "destructive",
+    className: "",
+  },
+  Suspicious: {
+    label: "Suspicious",
+    variant: "secondary",
+    className: "bg-amber-500 hover:bg-amber-500/80 text-amber-950",
+  },
+  Inconclusive: {
+    label: "Inconclusive",
+    variant: "outline",
+    className: "",
+  },
+  "Not configured": {
+    label: "Not configured",
+    variant: "outline",
+    className: "text-muted-foreground",
+  },
+  "Access restricted": {
+    label: "Access restricted",
+    variant: "secondary",
+    className: "bg-amber-600 hover:bg-amber-600/80 text-amber-50",
+  },
+  "Verification incomplete": {
+    label: "Verification incomplete",
+    variant: "outline",
+    className: "text-amber-700 border-amber-400 bg-amber-50",
+  },
+};
+
+const COVERAGE_LABEL: Record<VerificationCoverage, string> = {
+  complete: "Complete",
+  partial: "Partial",
+  none: "None",
+};
+
 function verdictVariant(verdict: VerdictTier) {
   const v = VERDICT_BADGE[verdict];
   if (v.variant === "destructive") return "destructive";
   if (v.variant === "secondary") return "secondary";
   return "default";
+}
+
+function VerificationBadge({ status }: { status?: VerificationStatus }) {
+  const resolved: VerificationStatus = status ?? "Verification incomplete";
+  const v = VERIFICATION_BADGE[resolved] ?? VERIFICATION_BADGE["Verification incomplete"];
+  return (
+    <Badge variant={v.variant} className={v.className} title="Verification status">
+      Verification: {v.label}
+    </Badge>
+  );
 }
 
 function Analyzer() {
@@ -96,7 +206,7 @@ function Analyzer() {
       queryClient.invalidateQueries({ queryKey: ["search-history"] });
       queryClient.invalidateQueries({ queryKey: ["user-dashboard"] });
     },
-    onError: (err) => toast.error(err.message || "Analysis failed."),
+    onError: () => toast.error("Analysis could not be completed."),
   });
 
   const submit = (e: React.FormEvent) => {
@@ -109,7 +219,7 @@ function Analyzer() {
     mutation.mutate(trimmed);
   };
 
-  const result = mutation.data;
+  const result = mutation.data as AnalyzerResult | undefined;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -177,16 +287,24 @@ function Analyzer() {
               <CardTitle className="truncate text-base" title={result.normalizedUrl || result.url}>
                 {result.normalizedUrl || result.url}
               </CardTitle>
-              <Badge variant={verdictVariant(result.verdict)}>
-                {result.verdict}
-              </Badge>
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                <Badge variant={verdictVariant(result.verdict)}>
+                  {result.verdict}
+                </Badge>
+                <VerificationBadge status={result.verificationStatus} />
+              </div>
             </div>
             <div className="space-y-1">
               <div className="flex justify-between text-xs text-muted-foreground">
-                <span>Risk score</span>
-                <span>{result.riskScore}/100</span>
+                <span>Threat score</span>
+                <span>{result.threatScore ?? result.riskScore}/100</span>
               </div>
-              <Progress value={result.riskScore} />
+              <Progress value={result.threatScore ?? result.riskScore} />
+            </div>
+            <div className="text-xs text-muted-foreground">
+              <span className="font-medium">Hostname:</span> {result.hostname ?? "Unavailable"}
+              <span className="mx-2">·</span>
+              <span className="font-medium">URL classification:</span> {result.urlClassification}
             </div>
             {result.dnsResolved !== null && (
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -194,7 +312,7 @@ function Analyzer() {
                 {result.dnsResolved === true
                   ? "Resolved"
                   : result.dnsResolved === false
-                    ? "Does not exist (NXDOMAIN)"
+                    ? "Unresolved (NXDOMAIN; expiration or maliciousness not established)"
                     : "Unavailable"}
               </div>
             )}
@@ -210,6 +328,91 @@ function Analyzer() {
               <div className="rounded-lg border border-dashed bg-amber-50 p-3 text-sm">
                 <span className="font-medium text-amber-800 block mb-1">Recommendation:</span>
                 <span className="text-amber-800">{result.recommendedAction}</span>
+              </div>
+            )}
+
+            {(result.verificationStatus || result.verificationCoverage) && (
+              <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium">Verification</span>
+                  <VerificationBadge status={result.verificationStatus} />
+                </div>
+                {result.verificationCoverage && (
+                  <div className="text-xs text-muted-foreground">
+                    <span className="font-medium">Coverage:</span>{" "}
+                    {COVERAGE_LABEL[result.verificationCoverage] ?? result.verificationCoverage}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {result.verificationNotes && result.verificationNotes.length > 0 && (
+              <div className="rounded-lg border border-dashed bg-muted/40 p-3 text-xs text-muted-foreground">
+                <span className="font-medium mb-1 block text-foreground">Verification notes</span>
+                <ul className="list-disc list-inside space-y-1">
+                  {result.verificationNotes.map((note, i) => (
+                    <li key={i}>{note}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {result.redirectVerification && (
+              <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium">Redirect verification</span>
+                  <span className="text-xs text-muted-foreground">
+                    {result.redirectVerification.completed ? "Completed" : "Incomplete"}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {result.redirectVerification.reason}
+                </p>
+                <div className="text-xs text-muted-foreground">
+                  <span className="font-medium">Hops:</span> {result.redirectVerification.hopCount}
+                  <span className="mx-2">·</span>
+                  <span className="font-medium">Final URL:</span>{" "}
+                  {result.redirectVerification.finalUrl ?? "Unavailable"}
+                </div>
+                {(result.redirectVerification.loopDetected ||
+                  result.redirectVerification.limitReached ||
+                  result.redirectVerification.ssrfBlocked) && (
+                  <div className="flex flex-wrap gap-2 text-xs text-amber-700">
+                    {result.redirectVerification.loopDetected && <span>Loop detected</span>}
+                    {result.redirectVerification.limitReached && <span>Redirect limit reached</span>}
+                    {result.redirectVerification.ssrfBlocked && <span>SSRF blocked</span>}
+                  </div>
+                )}
+                {result.redirectVerification.hops.length > 0 ? (
+                  <ol className="space-y-2">
+                    {result.redirectVerification.hops.map((hop, i) => (
+                      <li
+                        key={`${hop.url}-${i}`}
+                        className="rounded-md border bg-background p-2 text-xs"
+                      >
+                        <div className="break-all font-medium">{hop.url}</div>
+                        <div className="mt-1 flex flex-wrap gap-x-3 text-muted-foreground">
+                          <span>Status: {hop.status ?? "Unavailable"}</span>
+                          <span>Classification: {hop.classification}</span>
+                          <span>Method: {hop.method}</span>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  result.redirectVerification.completed &&
+                  result.redirectVerification.hopCount === 0 && (
+                    <p className="text-xs text-muted-foreground">No redirects observed</p>
+                  )
+                )}
+                {result.redirectVerification.chain.length > 0 && (
+                  <div className="text-xs text-muted-foreground">
+                    <span className="font-medium">Chain:</span>{" "}
+                    <span className="break-all">
+                      {result.redirectVerification.chain.join(" → ")}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 

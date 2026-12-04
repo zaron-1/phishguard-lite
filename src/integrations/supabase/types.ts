@@ -86,9 +86,42 @@ export type Database = {
         }
         Relationships: []
       }
+      academy_lesson_drafts: {
+        Row: {
+          lesson_id: string
+          user_id: string
+          outline: Json
+          sections: Json
+          status: string
+          error: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          lesson_id: string
+          user_id: string
+          outline: Json
+          sections?: Json
+          status?: string
+          error?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          lesson_id?: string
+          user_id?: string
+          outline?: Json
+          sections?: Json
+          status?: string
+          error?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       academy_lessons: {
         Row: {
           content: string
+          content_version: number
           course_slug: string
           created_at: string
           glossary: Json
@@ -105,6 +138,7 @@ export type Database = {
         }
         Insert: {
           content: string
+          content_version?: number
           course_slug: string
           created_at?: string
           glossary?: Json
@@ -121,6 +155,7 @@ export type Database = {
         }
         Update: {
           content?: string
+          content_version?: number
           course_slug?: string
           created_at?: string
           glossary?: Json

@@ -2,7 +2,21 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { AssessmentQuestion, LessonContent } from "@/lib/academy/generate.server";
+import type { LessonOutline, DraftSection } from "@/lib/academy/lesson-builder";
+import {
+  validateSections,
+  assembleMarkdown,
+  hasSameOutlineSections,
+} from "@/lib/academy/lesson-builder";
+import {
+  LessonStartError,
+  logLessonStartError,
+  startLessonWithDrafts,
+  type LessonStart,
+} from "@/lib/academy/lesson-claims";
 import type { Json } from "@/integrations/supabase/types";
+
+export type { LessonStart } from "@/lib/academy/lesson-claims";
 
 const LessonInput = z.object({ lessonId: z.string().min(1).max(120) });
 
@@ -243,7 +257,7 @@ export const getAcademyLesson = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => LessonInput.parse(input))
   .handler(async ({ context, data }): Promise<LessonContent> => {
-    const { lessonRefOrThrow, writeLesson } = await import("@/lib/academy/generate.server");
+    const { lessonRefOrThrow } = await import("@/lib/academy/generate.server");
     const ref = lessonRefOrThrow(data.lessonId);
     const { data: profile } = await context.supabase
       .from("academy_profiles")
@@ -292,31 +306,283 @@ export const getAcademyLesson = createServerFn({ method: "POST" })
       };
     }
 
-    const lesson = await writeLesson(ref);
+    // Legacy single-call generation was replaced by startAcademyLesson.
+    throw new Error("Open this lesson from the Academy to build it.");
+  });
 
-    try {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      await supabaseAdmin.from("academy_lessons").upsert(
-        {
-          lesson_id: lesson.lessonId,
-          course_slug: lesson.courseSlug,
-          path_slug: lesson.pathSlug,
-          title: lesson.title,
-          content: lesson.content,
-          objectives: lesson.objectives,
-          key_takeaways: lesson.keyTakeaways,
-          glossary: lesson.glossary as unknown as any,
-          tools: lesson.tools,
-          knowledge_check: lesson.knowledgeCheck as unknown as any,
-          narration: lesson.narration,
+/* ================================================================
+   Progressive lesson generation — server-owned drafts
+   ================================================================ */
+
+type DraftContext = {
+  supabase: any;
+  userId: string;
+};
+
+async function assertLessonAccess(context: DraftContext, ref: any) {
+  const { data: profile, error: profileError } = await context.supabase
+    .from("academy_profiles")
+    .select("active_path_slug, path_completed")
+    .eq("user_id", context.userId)
+    .maybeSingle();
+  if (profileError) {
+    logLessonStartError(profileError);
+    throw new LessonStartError();
+  }
+  if (
+    profile?.active_path_slug &&
+    profile.active_path_slug !== ref.pathSlug &&
+    !profile.path_completed
+  ) {
+    throw new Error("Finish your active learning path before opening another path.");
+  }
+  if (ref.moduleIndex > 0) {
+    const { data: previousModule, error: moduleError } = await context.supabase
+      .from("academy_module_progress")
+      .select("assessment_passed")
+      .eq("user_id", context.userId)
+      .eq("course_slug", ref.courseSlug)
+      .eq("module_index", ref.moduleIndex - 1)
+      .maybeSingle();
+    if (moduleError) {
+      logLessonStartError(moduleError);
+      throw new LessonStartError();
+    }
+    if (!previousModule?.assessment_passed)
+      throw new Error("Pass the previous module assessment first.");
+  }
+}
+
+// Draft locks, claims, and start decisions live in lesson-claims.ts so the
+// same code can be exercised by offline tests with an injected draft store.
+
+async function adminClient() {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return supabaseAdmin;
+}
+
+const SectionInput = z.object({
+  lessonId: z.string().min(1).max(120),
+  index: z.number().int().min(0).max(6),
+  outline: z.object({
+    sections: z
+      .array(
+        z.object({
+          title: z.string().min(1).max(200),
+          goal: z.string().max(300),
+        }),
+      )
+      .min(7)
+      .max(8),
+    objectives: z.array(z.string().max(300)).max(6),
+    keyTakeaways: z.array(z.string().max(300)).max(8),
+    glossary: z
+      .array(z.object({ term: z.string().max(200), definition: z.string().max(400) }))
+      .max(12),
+    tools: z.array(z.string().max(200)).max(10),
+    knowledgeCheck: z
+      .array(
+        z.object({
+          question: z.string().max(500),
+          options: z.array(z.string().max(300)).length(4),
+          correctIndex: z.number().int().min(0).max(3),
+          explanation: z.string().max(600),
+        }),
+      )
+      .max(5),
+  }),
+  previousSummaries: z.array(z.string().max(400)).max(8),
+});
+
+// Bump when the lesson format changes so old cached lessons are regenerated.
+const CONTENT_VERSION = 4;
+
+export const startAcademyLesson = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => LessonInput.parse(input))
+  .handler(async ({ context, data }): Promise<LessonStart> => {
+    const { lessonRefOrThrow, writeLessonOutline } = await import("@/lib/academy/generate.server");
+    const ref = lessonRefOrThrow(data.lessonId);
+    await assertLessonAccess(context as DraftContext, ref);
+
+    // Cache hit: ZERO AI calls. The lesson was already generated and saved.
+    const { data: cached, error: cacheError } = await context.supabase
+      .from("academy_lessons")
+      .select("*")
+      .eq("lesson_id", ref.id)
+      .maybeSingle();
+    if (cacheError) {
+      logLessonStartError(cacheError);
+      throw new LessonStartError();
+    }
+    if (cached && (cached.content_version ?? 1) >= CONTENT_VERSION) {
+      return {
+        kind: "cached",
+        lesson: {
+          lessonId: cached.lesson_id,
+          title: cached.title,
+          courseSlug: cached.course_slug,
+          pathSlug: cached.path_slug,
+          content: cached.content,
+          objectives: (cached.objectives as any) ?? [],
+          keyTakeaways: (cached.key_takeaways as any) ?? [],
+          glossary: (cached.glossary as any) ?? [],
+          tools: (cached.tools as any) ?? [],
+          knowledgeCheck: (cached.knowledge_check as any) ?? [],
+          narration: cached.narration ?? "",
+          narrationAudioBase64: cached.narration_audio_base64 ?? undefined,
         },
-        { onConflict: "lesson_id" },
-      );
-    } catch (e) {
-      console.error("[academy] failed to cache lesson", e);
+      };
     }
 
+    const admin = await adminClient();
+    return startLessonWithDrafts({
+      admin,
+      lessonId: ref.id,
+      userId: context.userId,
+      writeOutline: (outlineContext) => writeLessonOutline(ref, outlineContext),
+      outlineContext: async () => {
+        const { courseLessons } = await import("@/lib/academy/catalog");
+        const titles = courseLessons(ref.courseSlug)
+          .filter(
+            (lesson) =>
+              lesson.moduleIndex < ref.moduleIndex ||
+              (lesson.moduleIndex === ref.moduleIndex && lesson.index < ref.index),
+          )
+          .map((lesson) => lesson.title)
+          .slice(-10);
+        const { data: earlierRows, error: earlierError } = await context.supabase
+          .from("academy_lessons")
+          .select("key_takeaways")
+          .eq("course_slug", ref.courseSlug);
+        if (earlierError) {
+          logLessonStartError(earlierError);
+          throw new LessonStartError();
+        }
+        const takeaways = (earlierRows ?? [])
+          .flatMap((row: any) => (Array.isArray(row.key_takeaways) ? row.key_takeaways : []))
+          .slice(-20)
+          .map(String);
+        return { titles, takeaways };
+      },
+    });
+  });
+
+export const writeAcademySectionFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => SectionInput.parse(input))
+  .handler(async ({ context, data }): Promise<DraftSection> => {
+    const { lessonRefOrThrow, writeLessonSection } = await import("@/lib/academy/generate.server");
+    const ref = lessonRefOrThrow(data.lessonId);
+    await assertLessonAccess(context as DraftContext, ref);
+
+    const admin = await adminClient();
+    const { data: draft } = await admin
+      .from("academy_lesson_drafts")
+      .select("*")
+      .eq("lesson_id", ref.id)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    if (!draft) throw new Error("Start the lesson first.");
+
+    // Verify the client-supplied outline matches the server-produced outline.
+    const serverOutline = draft.outline as unknown as LessonOutline;
+    if (!hasSameOutlineSections(serverOutline, data.outline)) {
+      throw new Error("The lesson outline changed. Restart the lesson.");
+    }
+
+    const sections = (draft.sections as unknown as DraftSection[]) ?? [];
+    // Resume/concurrency: if this section is already saved, return it — no AI call.
+    const existing = sections.find((s) => s.index === data.index);
+    if (existing) return existing;
+
+    const section = await writeLessonSection(ref, serverOutline, data.index, data.previousSummaries);
+    const updated = [...sections, section].sort((a, b) => a.index - b.index);
+    const { error } = await admin
+      .from("academy_lesson_drafts")
+      .update({ sections: updated as unknown as Json, status: "building" })
+      .eq("lesson_id", ref.id)
+      .eq("user_id", context.userId);
+    if (error) throw new Error("Could not save your lesson progress.");
+    return section;
+  });
+
+export const finalizeAcademyLesson = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => LessonInput.parse(input))
+  .handler(async ({ context, data }): Promise<LessonContent> => {
+    const { lessonRefOrThrow } = await import("@/lib/academy/generate.server");
+    const ref = lessonRefOrThrow(data.lessonId);
+    await assertLessonAccess(context as DraftContext, ref);
+
+    const admin = await adminClient();
+    const { data: draft } = await admin
+      .from("academy_lesson_drafts")
+      .select("*")
+      .eq("lesson_id", ref.id)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    if (!draft) throw new Error("Start the lesson first.");
+
+    // NEVER accept section text from the browser — read the server draft.
+    const sections = (draft.sections as unknown as DraftSection[]) ?? [];
+    const validation = validateSections(sections);
+    if (!validation.ok) throw new Error(validation.reason ?? "The lesson is not complete.");
+
+    const outline = draft.outline as unknown as LessonOutline;
+    const content = assembleMarkdown(outline, sections);
+    const lesson: LessonContent = {
+      lessonId: ref.id,
+      title: ref.title,
+      courseSlug: ref.courseSlug,
+      pathSlug: ref.pathSlug,
+      content,
+      objectives: outline.objectives ?? [],
+      keyTakeaways: outline.keyTakeaways ?? [],
+      glossary: outline.glossary ?? [],
+      tools: outline.tools ?? [],
+      knowledgeCheck: outline.knowledgeCheck ?? [],
+      narration: "",
+    };
+    const { error } = await admin.from("academy_lessons").upsert(
+      {
+        lesson_id: lesson.lessonId,
+        content_version: CONTENT_VERSION,
+        course_slug: lesson.courseSlug,
+        path_slug: lesson.pathSlug,
+        title: lesson.title,
+        content: lesson.content,
+        objectives: lesson.objectives,
+        key_takeaways: lesson.keyTakeaways,
+        glossary: lesson.glossary as unknown as any,
+        tools: lesson.tools,
+        knowledge_check: lesson.knowledgeCheck as unknown as any,
+        narration: lesson.narration,
+      },
+      { onConflict: "lesson_id" },
+    );
+    if (error) throw new Error("Could not save your lesson. Please try again.");
+    // Delete the draft so later visits hit the cached lesson with zero AI calls.
+    await admin
+      .from("academy_lesson_drafts")
+      .delete()
+      .eq("lesson_id", ref.id)
+      .eq("user_id", context.userId);
     return lesson;
+  });
+
+export const regenerateAcademyLesson = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => LessonInput.parse(input))
+  .handler(async ({ context, data }): Promise<{ ok: true }> => {
+    if (!import.meta.env.DEV) throw new Error("Regeneration is only available in development.");
+    const { lessonRefOrThrow } = await import("@/lib/academy/generate.server");
+    const ref = lessonRefOrThrow(data.lessonId);
+    await assertLessonAccess(context as DraftContext, ref);
+    const admin = await adminClient();
+    await admin.from("academy_lessons").delete().eq("lesson_id", ref.id);
+    await admin.from("academy_lesson_drafts").delete().eq("lesson_id", ref.id);
+    return { ok: true };
   });
 
 export const narrateLesson = createServerFn({ method: "POST" })
