@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
-import { AlertTriangle, Loader2, Lock, Mail, ShieldCheck, User } from "lucide-react";
+import { AlertTriangle, Eye, EyeOff, Loader2, Lock, Mail, ShieldCheck, User } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,7 +24,10 @@ export const Route = createFileRoute("/auth")({
 });
 
 type AuthMode = "sign-in" | "sign-up";
+type ResendType = "signup" | "magiclink";
+type PendingResend = { email: string; type: ResendType };
 const PASSWORD_MIN_LENGTH = 8;
+const RESEND_COOLDOWN_SECONDS = 60;
 
 function GoogleMark() {
   return (
@@ -34,6 +37,60 @@ function GoogleMark() {
       <path fill="#FBBC05" d="M10.4 28.7c-.5-1.5-.8-3.1-.8-4.7s.3-3.2.8-4.7l-7.8-6.1C.9 16.4 0 20.1 0 24s.9 7.6 2.6 10.8l7.8-6.1z" />
       <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.8 2.3-8.3 2.3-6.4 0-11.7-3.7-13.6-9.1l-7.8 6.1C6.5 42.6 14.6 48 24 48z" />
     </svg>
+  );
+}
+
+type PasswordInputProps = {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  visible: boolean;
+  onToggleVisible: () => void;
+  autoComplete: string;
+  placeholder: string;
+  disabled?: boolean;
+  required?: boolean;
+  minLength?: number;
+};
+
+function PasswordInput({
+  id,
+  value,
+  onChange,
+  visible,
+  onToggleVisible,
+  autoComplete,
+  placeholder,
+  disabled = false,
+  required = false,
+  minLength,
+}: PasswordInputProps) {
+  return (
+    <div className="relative">
+      <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        id={id}
+        type={visible ? "text" : "password"}
+        autoComplete={autoComplete}
+        placeholder={placeholder}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={disabled}
+        className="h-11 pl-9 pr-11"
+        required={required}
+        minLength={minLength}
+      />
+      <button
+        type="button"
+        onClick={onToggleVisible}
+        disabled={disabled}
+        aria-label={visible ? "Hide password" : "Show password"}
+        aria-pressed={visible}
+        className="absolute right-1 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+      >
+        {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+      </button>
+    </div>
   );
 }
 
@@ -58,11 +115,18 @@ function AuthPage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showSignInPassword, setShowSignInPassword] = useState(false);
+  const [showSignUpPassword, setShowSignUpPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [emailLoading, setEmailLoading] = useState(false);
   const [passwordLoading, setPasswordLoading] = useState(false);
   const [magicLinkLoading, setMagicLinkLoading] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [pendingResend, setPendingResend] = useState<PendingResend | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resending, setResending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,10 +136,24 @@ function AuthPage() {
     });
   }, []);
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timeout = window.setTimeout(() => {
+      setResendCooldown((current) => Math.max(0, current - 1));
+    }, 1000);
+    return () => window.clearTimeout(timeout);
+  }, [resendCooldown]);
+
   const clearFeedback = () => {
     setError(null);
     setNotice(null);
     setSentTo(null);
+    setPendingResend(null);
+    setResendCooldown(0);
+  };
+
+  const startResendCooldown = () => {
+    setResendCooldown(RESEND_COOLDOWN_SECONDS);
   };
 
   async function signInWithGoogle() {
@@ -146,6 +224,8 @@ function AuthPage() {
         return;
       }
       setSentTo(address);
+      setPendingResend({ email: address, type: "magiclink" });
+      startResendCooldown();
     } catch {
       setError("Could not send the sign-in link. Please try again.");
     } finally {
@@ -153,17 +233,54 @@ function AuthPage() {
     }
   }
 
+  async function resendEmail() {
+    if (!pendingResend || resendCooldown > 0 || resending) return;
+    const { email, type } = pendingResend;
+    const emailRedirectTo = `${window.location.origin}/auth/callback`;
+
+    setResending(true);
+    setError(null);
+    try {
+      if (type === "signup") {
+        const { error } = await supabase.auth.resend({
+          type: "signup",
+          email,
+          options: { emailRedirectTo },
+        });
+        if (error) throw error;
+        setNotice("Confirmation email sent again. Check your inbox.");
+      } else {
+        const { error } = await supabase.auth.signInWithOtp({
+          email,
+          options: { emailRedirectTo },
+        });
+        if (error) throw error;
+        setNotice("Magic link sent again. Check your inbox.");
+      }
+      setSentTo(email);
+      startResendCooldown();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not resend email. Please try again.");
+    } finally {
+      setResending(false);
+    }
+  }
+
   async function signUpWithEmail(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = fullName.trim().replace(/\s+/g, " ");
     const address = normalizeEmail(email);
-    if (!name || !address || !password) return;
+    if (!name || !address || !password || !confirmPassword) return;
     if (!isEmail(address)) {
       setError("Enter a valid email address.");
       return;
     }
     if (password.length < PASSWORD_MIN_LENGTH) {
       setError(`Password must be at least ${PASSWORD_MIN_LENGTH} characters.`);
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError("Passwords do not match");
       return;
     }
 
@@ -190,8 +307,12 @@ function AuthPage() {
         window.location.replace("/dashboard");
         return;
       }
-      setNotice("Account created. Check your email to confirm, then sign in.");
+      setNotice("Account created. Check your email to confirm, then sign in. Check Spam/Promotions if you don't see it.");
+      setSentTo(address);
+      setPendingResend({ email: address, type: "signup" });
+      startResendCooldown();
       setPassword("");
+      setConfirmPassword("");
     } catch {
       setError("Could not create your account. Please try again.");
     } finally {
@@ -204,7 +325,7 @@ function AuthPage() {
     mode === "sign-in"
       ? "Continue with Google, a magic link, or email + password."
       : "Full name, email, and password. We'll pass your name to your profile.";
-  const busy = googleLoading || passwordLoading || magicLinkLoading || emailLoading;
+  const busy = googleLoading || passwordLoading || magicLinkLoading || emailLoading || resending;
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-4 py-10">
@@ -289,20 +410,17 @@ function AuthPage() {
               </div>
               <div className="space-y-1.5">
                 <label htmlFor="password" className="block text-sm font-medium">Password</label>
-                <div className="relative">
-                  <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    id="password"
-                    type="password"
-                    autoComplete="current-password"
-                    placeholder="Your password"
-                    value={password}
-                    onChange={(event) => { setPassword(event.target.value); clearFeedback(); }}
-                    disabled={busy}
-                    className="h-11 pl-9"
-                    required
-                  />
-                </div>
+                <PasswordInput
+                  id="password"
+                  value={password}
+                  onChange={(value) => { setPassword(value); clearFeedback(); }}
+                  visible={showSignInPassword}
+                  onToggleVisible={() => setShowSignInPassword((current) => !current)}
+                  autoComplete="current-password"
+                  placeholder="Your password"
+                  disabled={busy}
+                  required
+                />
               </div>
               <Button type="submit" disabled={busy || !email.trim() || !password} className="h-11 w-full">
                 {passwordLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
@@ -321,12 +439,24 @@ function AuthPage() {
               {magicLinkLoading ? "Sending link…" : "Email me a magic link"}
             </Button>
 
-            {sentTo && (
-              <div className="rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm" aria-live="polite">
-                <p className="font-medium text-foreground">Check your email for your login link</p>
-                <p className="mt-1 text-muted-foreground">
-                  We sent a passwordless link to <span className="font-medium text-foreground">{sentTo}</span>. Check spam if it doesn't arrive.
-                </p>
+            {sentTo && pendingResend?.type === "magiclink" && (
+              <div className="space-y-3 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm" aria-live="polite">
+                <div>
+                  <p className="font-medium text-foreground">Check your email for your login link</p>
+                  <p className="mt-1 text-muted-foreground">
+                    We sent a passwordless link to <span className="font-medium text-foreground">{sentTo}</span>. Check Spam/Promotions if it doesn't arrive.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={resendEmail}
+                  disabled={resending || resendCooldown > 0}
+                  className="w-full"
+                >
+                  {resending ? "Resending…" : resendCooldown > 0 ? `Resend email (${resendCooldown}s)` : "Resend email"}
+                </Button>
               </div>
             )}
           </div>
@@ -370,21 +500,36 @@ function AuthPage() {
             </div>
             <div className="space-y-1.5">
               <label htmlFor="password" className="block text-sm font-medium">Password</label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  id="password"
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder="At least 8 characters"
-                  value={password}
-                  onChange={(event) => { setPassword(event.target.value); clearFeedback(); }}
-                  disabled={busy}
-                  className="h-11 pl-9"
-                  required
-                  minLength={PASSWORD_MIN_LENGTH}
-                />
-              </div>
+              <PasswordInput
+                id="password"
+                value={password}
+                onChange={(value) => { setPassword(value); clearFeedback(); }}
+                visible={showSignUpPassword}
+                onToggleVisible={() => setShowSignUpPassword((current) => !current)}
+                autoComplete="new-password"
+                placeholder="At least 8 characters"
+                disabled={busy}
+                required
+                minLength={PASSWORD_MIN_LENGTH}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="confirm-password" className="block text-sm font-medium">Confirm Password</label>
+              <PasswordInput
+                id="confirm-password"
+                value={confirmPassword}
+                onChange={(value) => { setConfirmPassword(value); clearFeedback(); }}
+                visible={showConfirmPassword}
+                onToggleVisible={() => setShowConfirmPassword((current) => !current)}
+                autoComplete="new-password"
+                placeholder="Re-enter your password"
+                disabled={busy}
+                required
+                minLength={PASSWORD_MIN_LENGTH}
+              />
+              {confirmPassword && password !== confirmPassword ? (
+                <p className="text-sm text-destructive">Passwords do not match</p>
+              ) : null}
             </div>
             <Button type="submit" disabled={busy || fullName.trim().length < 2 || !email.trim() || password.length < PASSWORD_MIN_LENGTH} className="h-11 w-full">
               {emailLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
@@ -393,6 +538,26 @@ function AuthPage() {
           </form>
         )}
 
+        {pendingResend?.type === "signup" && (
+          <div className="mt-4 space-y-3 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm" aria-live="polite">
+            <div>
+              <p className="font-medium text-foreground">Check your email to confirm your account</p>
+              <p className="mt-1 text-muted-foreground">
+                Sent to <span className="font-medium text-foreground">{pendingResend.email}</span>. Check Spam/Promotions if it doesn't arrive.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={resendEmail}
+              disabled={resending || resendCooldown > 0}
+              className="w-full"
+            >
+              {resending ? "Resending…" : resendCooldown > 0 ? `Resend email (${resendCooldown}s)` : "Resend email"}
+            </Button>
+          </div>
+        )}
         {notice && <p className="mt-4 text-sm text-muted-foreground" aria-live="polite">{notice}</p>}
         {error && (
           <p className="mt-4 flex items-start gap-2 text-sm text-destructive" role="alert">
