@@ -171,7 +171,10 @@ function SearchHistoryPage() {
               {filtered.map((r) => (
                 <li key={r.id} className="flex items-center justify-between gap-3 py-3">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium" title={r.searchQuery}>
+                    <p
+                      className="break-words [overflow-wrap:anywhere] text-sm font-medium"
+                      title={r.searchQuery}
+                    >
                       {r.searchQuery}
                     </p>
                     <p className="text-xs text-muted-foreground">

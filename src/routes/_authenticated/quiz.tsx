@@ -61,7 +61,8 @@ function Quiz() {
   const generate = useServerFn(generateQuizBatch);
 
   const mutation = useMutation<QuizBatch, Error, string[]>({
-    mutationFn: (recent) => generate({ data: { difficulty: difficultyRef.current!, recentQuestions: recent } }),
+    mutationFn: (recent) =>
+      generate({ data: { difficulty: difficultyRef.current!, recentQuestions: recent } }),
     onSuccess: (batch) => {
       setUsedFallback(batch.usedFallback);
       setQueue((prev) => {
@@ -164,10 +165,10 @@ function Quiz() {
 
   if (!difficulty) {
     return (
-      <div className="mx-auto max-w-3xl space-y-6">
-        <div className="flex items-center gap-2">
-          <Brain className="h-6 w-6 text-primary" />
-          <h1 className="text-2xl font-bold">Cybersecurity Quiz</h1>
+      <div className="mx-auto w-full max-w-3xl min-w-0 space-y-6">
+        <div className="flex min-w-0 items-center gap-2">
+          <Brain className="h-6 w-6 shrink-0 text-primary" />
+          <h1 className="min-w-0 break-words text-2xl font-bold">Cybersecurity Quiz</h1>
         </div>
         <p className="text-sm text-muted-foreground">
           Choose a difficulty to start an endless stream of AI-generated questions.
@@ -182,7 +183,9 @@ function Quiz() {
               <CardHeader>
                 <CardTitle className="text-lg">{level}</CardTitle>
               </CardHeader>
-              <CardContent className="text-sm text-muted-foreground">{description}</CardContent>
+              <CardContent className="break-words text-sm text-muted-foreground">
+                {description}
+              </CardContent>
             </Card>
           ))}
         </div>
@@ -192,10 +195,10 @@ function Quiz() {
 
   if (ended) {
     return (
-      <div className="mx-auto max-w-3xl space-y-6">
-        <div className="flex items-center gap-2">
-          <Brain className="h-6 w-6 text-primary" />
-          <h1 className="text-2xl font-bold">Cybersecurity Quiz</h1>
+      <div className="mx-auto w-full max-w-3xl min-w-0 space-y-6">
+        <div className="flex min-w-0 items-center gap-2">
+          <Brain className="h-6 w-6 shrink-0 text-primary" />
+          <h1 className="min-w-0 break-words text-2xl font-bold">Cybersecurity Quiz</h1>
           <Badge variant="secondary">{difficulty}</Badge>
         </div>
         <Card>
@@ -219,14 +222,14 @@ function Quiz() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto w-full max-w-3xl min-w-0 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Brain className="h-6 w-6 text-primary" />
-          <h1 className="text-2xl font-bold">Cybersecurity Quiz</h1>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Brain className="h-6 w-6 shrink-0 text-primary" />
+          <h1 className="min-w-0 break-words text-2xl font-bold">Cybersecurity Quiz</h1>
           <Badge variant="secondary">{difficulty}</Badge>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <span className="text-sm text-muted-foreground">
             Score: {score.correct}/{score.total}
           </span>
@@ -246,7 +249,9 @@ function Quiz() {
       {error && (
         <Card>
           <CardContent className="space-y-3 p-6 text-center">
-            <p className="text-sm text-muted-foreground">Couldn't load questions. Please try again.</p>
+            <p className="text-sm text-muted-foreground">
+              Couldn't load questions. Please try again.
+            </p>
             <Button onClick={() => fetchBatch(asked.slice(-20))} className="w-full sm:w-auto">
               Retry
             </Button>
@@ -263,7 +268,9 @@ function Quiz() {
       {question && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg leading-snug">{question.question}</CardTitle>
+            <CardTitle className="min-w-0 break-words [overflow-wrap:anywhere] text-lg leading-snug">
+              {question.question}
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="space-y-2">
@@ -282,9 +289,11 @@ function Quiz() {
                     type="button"
                     disabled={answered}
                     onClick={() => choose(i)}
-                    className={`flex w-full items-center justify-between gap-2 rounded-lg border px-4 py-3 text-left text-sm transition-colors disabled:cursor-default ${cls}`}
+                    className={`flex w-full min-w-0 items-center justify-between gap-2 rounded-lg border px-4 py-3 text-left text-sm transition-colors disabled:cursor-default ${cls}`}
                   >
-                    <span>{option}</span>
+                    <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
+                      {option}
+                    </span>
                     {answered && isCorrect && (
                       <CheckCircle2 className="h-4 w-4 shrink-0 text-green-500" />
                     )}
@@ -298,7 +307,7 @@ function Quiz() {
 
             {answered && (
               <div className="space-y-4">
-                <div className="rounded-lg border bg-muted/40 p-3 text-sm">
+                <div className="min-w-0 break-words [overflow-wrap:anywhere] rounded-lg border bg-muted/40 p-3 text-sm">
                   <span className="font-medium">
                     {selected === question.correctIndex ? "Correct! " : "Not quite. "}
                   </span>

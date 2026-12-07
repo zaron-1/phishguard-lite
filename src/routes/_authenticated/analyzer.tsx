@@ -18,7 +18,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
-import { analyzeUrl, type AnalysisResult, type AnalysisCheck, type VerdictTier } from "@/lib/phishing.functions";
+import {
+  analyzeUrl,
+  type AnalysisResult,
+  type AnalysisCheck,
+  type VerdictTier,
+} from "@/lib/phishing.functions";
 import { getMySearchHistory, addSearchHistory } from "@/lib/rbac.functions";
 import { SecurityReportDialog } from "@/components/security-report-dialog";
 
@@ -131,7 +136,9 @@ function Analyzer() {
       // Fire-and-forget: history save should never block the analysis response
       saveSearch({
         data: { searchQuery: value, searchCategory: "url", searchResultsCount: 1 },
-      }).catch(() => {/* history is best-effort */});
+      }).catch(() => {
+        /* history is best-effort */
+      });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["search-history"] });
       queryClient.invalidateQueries({ queryKey: ["user-dashboard"] });
@@ -152,16 +159,16 @@ function Analyzer() {
   const result = mutation.data as AnalyzerResult | undefined;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <div className="flex items-center gap-2">
-        <ShieldCheck className="h-6 w-6 text-primary" />
-        <h1 className="text-2xl font-bold">Phishing Analyzer</h1>
+    <div className="mx-auto w-full max-w-3xl min-w-0 space-y-6">
+      <div className="flex min-w-0 items-center gap-2">
+        <ShieldCheck className="h-6 w-6 shrink-0 text-primary" />
+        <h1 className="min-w-0 break-words text-2xl font-bold">Phishing Analyzer</h1>
       </div>
       <p className="text-sm text-muted-foreground">
         Paste a URL and we'll analyze it for phishing risk.
       </p>
 
-      <form onSubmit={submit} className="flex gap-2">
+      <form onSubmit={submit} className="flex min-w-0 gap-2">
         <Input
           type="text"
           inputMode="url"
@@ -169,8 +176,9 @@ function Analyzer() {
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           disabled={mutation.isPending}
+          className="min-w-0 max-w-full"
         />
-        <Button type="submit" disabled={mutation.isPending}>
+        <Button type="submit" disabled={mutation.isPending} className="shrink-0">
           {mutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
           Analyze
         </Button>
@@ -186,12 +194,12 @@ function Analyzer() {
           <CardContent>
             <div className="flex flex-wrap gap-2">
               {recent.map((r: any) => (
-                <div key={r.id} className="flex max-w-full items-center gap-1">
+                <div key={r.id} className="flex max-w-full min-w-0 items-center gap-1">
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="max-w-full"
+                    className="max-w-full min-w-0 flex-1"
                     disabled={mutation.isPending}
                     onClick={() => {
                       setUrl(r.searchQuery);
@@ -200,7 +208,7 @@ function Analyzer() {
                     title={`Re-analyze ${r.searchQuery}`}
                   >
                     <RotateCcw className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">{r.searchQuery}</span>
+                    <span className="break-words [overflow-wrap:anywhere]">{r.searchQuery}</span>
                   </Button>
                   <SecurityReportDialog url={r.searchQuery} label="Report" variant="secondary" />
                 </div>
@@ -213,12 +221,15 @@ function Analyzer() {
       {result && (
         <Card>
           <CardHeader className="space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <CardTitle className="truncate text-base" title={result.normalizedUrl || result.url}>
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+              <CardTitle
+                className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-base"
+                title={result.normalizedUrl || result.url}
+              >
                 {result.normalizedUrl || result.url}
               </CardTitle>
-              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-                <Badge variant={verdictVariant(result.verdict)}>
+              <div className="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
+                <Badge variant={verdictVariant(result.verdict)} className="max-w-full break-words">
                   {result.verdict}
                 </Badge>
               </div>
@@ -230,7 +241,7 @@ function Analyzer() {
               </div>
               <Progress value={result.riskScore} />
             </div>
-            <div className="text-xs text-muted-foreground">
+            <div className="min-w-0 break-words [overflow-wrap:anywhere] text-xs text-muted-foreground">
               <span className="font-medium">Hostname:</span> {result.hostname ?? "Unavailable"}
               <span className="mx-2">·</span>
               <span className="font-medium">URL classification:</span> {result.urlClassification}
@@ -296,7 +307,7 @@ function Analyzer() {
             {result.verificationNotes && result.verificationNotes.length > 0 && (
               <div className="rounded-lg border border-dashed bg-muted/40 p-3 text-xs text-muted-foreground">
                 <span className="font-medium mb-1 block text-foreground">Verification notes</span>
-                <ul className="list-disc list-inside space-y-1">
+                <ul className="list-disc list-outside ml-4 space-y-1 break-words [overflow-wrap:anywhere]">
                   {result.verificationNotes.map((note, i) => (
                     <li key={i}>{note}</li>
                   ))}
@@ -319,7 +330,7 @@ function Analyzer() {
                 <p className="text-xs text-muted-foreground">
                   {result.redirectVerification.reason}
                 </p>
-                <div className="text-xs text-muted-foreground">
+                <div className="min-w-0 break-words [overflow-wrap:anywhere] text-xs text-muted-foreground">
                   <span className="font-medium">Hops:</span> {result.redirectVerification.hopCount}
                   <span className="mx-2">·</span>
                   <span className="font-medium">Final URL:</span>{" "}
@@ -330,7 +341,9 @@ function Analyzer() {
                   result.redirectVerification.ssrfBlocked) && (
                   <div className="flex flex-wrap gap-2 text-xs text-amber-700">
                     {result.redirectVerification.loopDetected && <span>Loop detected</span>}
-                    {result.redirectVerification.limitReached && <span>Redirect limit reached</span>}
+                    {result.redirectVerification.limitReached && (
+                      <span>Redirect limit reached</span>
+                    )}
                     {result.redirectVerification.ssrfBlocked && <span>SSRF blocked</span>}
                   </div>
                 )}
@@ -339,9 +352,11 @@ function Analyzer() {
                     {result.redirectVerification.hops.map((hop, i) => (
                       <li
                         key={`${hop.url}-${i}`}
-                        className="rounded-md border bg-background p-2 text-xs"
+                        className="min-w-0 rounded-md border bg-background p-2 text-xs"
                       >
-                        <div className="break-all font-medium">{hop.url}</div>
+                        <div className="break-all [overflow-wrap:anywhere] font-medium">
+                          {hop.url}
+                        </div>
                         <div className="mt-1 flex flex-wrap gap-x-3 text-muted-foreground">
                           <span>Status: {hop.status ?? "Unavailable"}</span>
                           <span>Classification: {hop.classification}</span>
@@ -359,7 +374,7 @@ function Analyzer() {
                 {result.redirectVerification.chain.length > 0 && (
                   <div className="text-xs text-muted-foreground">
                     <span className="font-medium">Chain:</span>{" "}
-                    <span className="break-all">
+                    <span className="break-all [overflow-wrap:anywhere]">
                       {result.redirectVerification.chain.join(" → ")}
                     </span>
                   </div>
@@ -369,8 +384,10 @@ function Analyzer() {
 
             {result.contributingSignals.length > 0 && (
               <div className="rounded-lg border bg-red-50 p-3 text-sm">
-                <span className="font-medium text-red-800 block mb-1">What contributed points:</span>
-                <ul className="list-disc list-inside text-red-700 space-y-1 text-xs">
+                <span className="font-medium text-red-800 block mb-1">
+                  What contributed points:
+                </span>
+                <ul className="list-disc list-outside ml-4 text-red-700 space-y-1 text-xs break-words [overflow-wrap:anywhere]">
                   {result.contributingSignals.map((s: string, i: number) => (
                     <li key={i}>{s}</li>
                   ))}
@@ -389,7 +406,7 @@ function Analyzer() {
                         <Icon
                           className={`mt-0.5 h-4 w-4 shrink-0 ${STATUS_COLOR[check.status] ?? ""}`}
                         />
-                        <div>
+                        <div className="min-w-0 break-words [overflow-wrap:anywhere]">
                           <span className="font-medium">{check.name}</span>
                           <span className="text-muted-foreground"> — {check.detail}</span>
                         </div>

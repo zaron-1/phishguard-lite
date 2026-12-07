@@ -42,7 +42,12 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
 });
 
-function profileCompletion(p: { displayName?: string | null; email?: string | null; phone?: string | null; bio?: string | null }): string {
+function profileCompletion(p: {
+  displayName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  bio?: string | null;
+}): string {
   let filled = 0;
   const total = 4;
   if (p.displayName) filled++;
@@ -104,8 +109,8 @@ function Dashboard() {
       {/* Hero header */}
       <div className="fintech-card glow-panel p-6 md:p-8 mb-4">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div>
-            <h1 className="text-2xl md:text-3xl font-bold text-fintech-gradient tracking-tight">
+          <div className="min-w-0">
+            <h1 className="break-words [overflow-wrap:anywhere] text-2xl md:text-3xl font-bold text-fintech-gradient tracking-tight">
               Welcome back{profile.displayName ? `, ${profile.displayName}` : ""}
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -145,12 +150,8 @@ function Dashboard() {
               <Icon className={`h-5 w-5 shrink-0 ${color}`} />
             </CardHeader>
             <CardContent>
-              <div className="truncate text-3xl font-bold">
-                {isLoading ? (
-                  <div className="h-8 w-20 bg-muted rounded animate-pulse" />
-                ) : (
-                  value
-                )}
+              <div className="min-w-0 break-words [overflow-wrap:anywhere] text-2xl font-bold md:text-3xl">
+                {isLoading ? <div className="h-8 w-20 bg-muted rounded animate-pulse" /> : value}
               </div>
             </CardContent>
           </Card>
@@ -246,9 +247,7 @@ function Dashboard() {
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
           <div>
             <CardTitle className="font-bold">Recent activity</CardTitle>
-            <p className="text-xs text-muted-foreground">
-              Latest scans and searches.
-            </p>
+            <p className="text-xs text-muted-foreground">Latest scans and searches.</p>
           </div>
           <Button
             variant="outline"
@@ -273,13 +272,16 @@ function Dashboard() {
           ) : recentSearches.length > 0 ? (
             <ul className="divide-y divide-border">
               {recentSearches.map((s) => (
-                <li key={s.id} className="flex items-center justify-between gap-3 py-3">
-                  <div className="flex items-center gap-3">
-                    <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center">
+                <li key={s.id} className="flex min-w-0 items-center justify-between gap-3 py-3">
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <div className="h-8 w-8 shrink-0 rounded-lg bg-primary/10 flex items-center justify-center">
                       <Clock className="h-4 w-4 text-primary" />
                     </div>
-                    <div>
-                      <p className="text-sm font-semibold truncate" title={s.searchQuery}>
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className="text-sm font-semibold break-words [overflow-wrap:anywhere]"
+                        title={s.searchQuery}
+                      >
                         {s.searchQuery}
                       </p>
                       <p className="text-xs text-muted-foreground">
@@ -287,7 +289,9 @@ function Dashboard() {
                       </p>
                     </div>
                   </div>
-                  <Badge variant="secondary">{s.searchCategory ?? "general"}</Badge>
+                  <Badge variant="secondary" className="max-w-[45%] shrink-0 break-words">
+                    {s.searchCategory ?? "general"}
+                  </Badge>
                 </li>
               ))}
             </ul>

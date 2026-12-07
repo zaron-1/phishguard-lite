@@ -12,9 +12,15 @@ export const Route = createFileRoute("/_authenticated/tutor")({
   head: () => ({
     meta: [
       { title: "AI Tutor — PhishGuard Lite" },
-      { name: "description", content: "Learn cybersecurity and ask security questions with the PhishGuard AI tutor." },
+      {
+        name: "description",
+        content: "Learn cybersecurity and ask security questions with the PhishGuard AI tutor.",
+      },
       { property: "og:title", content: "AI Tutor — PhishGuard Lite" },
-      { property: "og:description", content: "Learn cybersecurity and ask security questions with the PhishGuard AI tutor." },
+      {
+        property: "og:description",
+        content: "Learn cybersecurity and ask security questions with the PhishGuard AI tutor.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "robots", content: "noindex" },
@@ -44,11 +50,18 @@ function TutorHistory({
 }) {
   return (
     <div className="flex min-h-0 w-full flex-col">
-      <Button type="button" variant="outline" className="mb-3 min-h-11 w-full justify-start" onClick={onNewChat}>
+      <Button
+        type="button"
+        variant="outline"
+        className="mb-3 min-h-11 w-full justify-start"
+        onClick={onNewChat}
+      >
         <Plus className="mr-2 h-4 w-4" /> New Chat
       </Button>
       <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
-        <p className="px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Chat history</p>
+        <p className="px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          Chat history
+        </p>
         {isLoading ? (
           <div className="flex items-center gap-2 p-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading…
@@ -66,11 +79,18 @@ function TutorHistory({
               }`}
             >
               <span className="flex min-w-0 items-center gap-2">
-                {thread.lessonId ? <School className="h-3.5 w-3.5 shrink-0" /> : <MessageSquare className="h-3.5 w-3.5 shrink-0" />}
-                <span className="truncate font-medium">{thread.title}</span>
+                {thread.lessonId ? (
+                  <School className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span className="break-words [overflow-wrap:anywhere] font-medium">
+                  {thread.title}
+                </span>
               </span>
-              <span className="mt-1 block truncate text-xs text-muted-foreground">
-                {thread.lessonId ? `Academy · ${thread.lessonId}` : "AI Tutor"} · {new Date(thread.updatedAt).toLocaleDateString()}
+              <span className="mt-1 block break-words [overflow-wrap:anywhere] text-xs text-muted-foreground">
+                {thread.lessonId ? `Academy · ${thread.lessonId}` : "AI Tutor"} ·{" "}
+                {new Date(thread.updatedAt).toLocaleDateString()}
               </span>
             </button>
           ))
@@ -84,7 +104,11 @@ function Tutor() {
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const fetchThreads = useServerFn(listTutorThreads);
-  const { data: threads, isLoading, refetch } = useQuery({
+  const {
+    data: threads,
+    isLoading,
+    refetch,
+  } = useQuery({
     queryKey: ["tutor-threads"],
     queryFn: () => fetchThreads(),
   });
@@ -126,8 +150,14 @@ function Tutor() {
           </Button>
           <GraduationCap className="h-6 w-6 shrink-0 text-primary" />
           <div className="min-w-0">
-            <h1 className="truncate text-2xl font-bold">{activeThread?.title ?? "AI Tutor"}</h1>
-            {activeThread?.lessonId && <p className="truncate text-xs text-muted-foreground">Cyber Academy chat · lesson {activeThread.lessonId}</p>}
+            <h1 className="break-words [overflow-wrap:anywhere] text-2xl font-bold">
+              {activeThread?.title ?? "AI Tutor"}
+            </h1>
+            {activeThread?.lessonId && (
+              <p className="break-words [overflow-wrap:anywhere] text-xs text-muted-foreground">
+                Cyber Academy chat · lesson {activeThread.lessonId}
+              </p>
+            )}
           </div>
           <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
             <SheetContent side="left" className="w-full max-w-xs overflow-y-auto p-3">

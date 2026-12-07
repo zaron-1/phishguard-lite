@@ -1,5 +1,5 @@
 {
-  "name": "PhishGuard Lite",
+  "name": "PhishGuard",
   "short_name": "PhishGuard",
   "description": "AI phishing detection, secure password vault and cybersecurity learning.",
   "start_url": "/dashboard",

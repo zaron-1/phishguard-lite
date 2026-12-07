@@ -35,7 +35,12 @@ type TutorChatProps = {
   compact?: boolean;
 };
 
-const DEFAULT_QUICK_ACTIONS = ["Summarize lesson", "Explain simply", "Real-world examples", "Quick practice check"];
+const DEFAULT_QUICK_ACTIONS = [
+  "Summarize lesson",
+  "Explain simply",
+  "Real-world examples",
+  "Quick practice check",
+];
 
 function messageText(message: UIMessage): string {
   return message.parts.map((part) => (part.type === "text" ? part.text : "")).join("");
@@ -146,7 +151,9 @@ export function TutorChat({
 
   return (
     <div className={`flex min-h-0 w-full flex-1 flex-col ${className}`}>
-      <div className={`min-h-0 w-full flex-1 space-y-4 overflow-y-auto overflow-x-hidden rounded-xl border bg-card p-3 sm:p-4 ${compact ? "" : "min-h-[18rem]"}`}>
+      <div
+        className={`min-h-0 w-full flex-1 space-y-4 overflow-y-auto overflow-x-hidden rounded-xl border bg-card p-3 sm:p-4 ${compact ? "" : "min-h-[18rem]"}`}
+      >
         {messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-center">
             <p className="text-sm text-muted-foreground">
@@ -166,7 +173,13 @@ export function TutorChat({
                     isUser ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"
                   }`}
                 >
-                  {isUser ? text : <div className="prose prose-sm max-w-none break-words dark:prose-invert [&_code]:break-all [&_pre]:overflow-x-auto"><ReactMarkdown>{text}</ReactMarkdown></div>}
+                  {isUser ? (
+                    text
+                  ) : (
+                    <div className="prose prose-sm max-w-none break-words [overflow-wrap:anywhere] dark:prose-invert [&_a]:break-all [&_code]:break-all [&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_pre]:overflow-x-hidden">
+                      <ReactMarkdown>{text}</ReactMarkdown>
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -183,7 +196,15 @@ export function TutorChat({
       {(quickActions ?? (lessonContext ? DEFAULT_QUICK_ACTIONS : [])).length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2">
           {(quickActions ?? DEFAULT_QUICK_ACTIONS).map((action) => (
-            <Button key={action} type="button" variant="outline" size="sm" className="min-h-11" disabled={isLoading} onClick={() => void send(action)}>
+            <Button
+              key={action}
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-11"
+              disabled={isLoading}
+              onClick={() => void send(action)}
+            >
               <Sparkles className="mr-1.5 h-3.5 w-3.5" /> {action}
             </Button>
           ))}
@@ -204,7 +225,12 @@ export function TutorChat({
           disabled={isLoading}
           className="min-h-11 w-full min-w-0 px-4"
         />
-        <Button type="submit" size="icon" disabled={isLoading || !input.trim()} className="min-h-11 min-w-11 shrink-0">
+        <Button
+          type="submit"
+          size="icon"
+          disabled={isLoading || !input.trim()}
+          className="min-h-11 min-w-11 shrink-0"
+        >
           <SendHorizonal className="h-4 w-4" />
         </Button>
       </form>

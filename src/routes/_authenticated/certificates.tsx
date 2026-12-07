@@ -44,8 +44,8 @@ function CertificatesPage() {
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
       <div className="space-y-2">
-        <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight md:text-3xl">
-          <Award className="h-6 w-6 text-emerald-400" /> Certificates
+        <h1 className="flex min-w-0 flex-wrap items-center gap-2 text-2xl font-bold tracking-tight md:text-3xl">
+          <Award className="h-6 w-6 shrink-0 text-emerald-400" /> Certificates
         </h1>
         <p className="text-sm text-muted-foreground">
           Earned certificates from the PhishGuard Cyber Academy. Copy the public verification link
@@ -88,7 +88,13 @@ function CertificatesPage() {
   );
 }
 
-function MyCertificate({ certificate, origin }: { certificate: ClientCertificate; origin: string }) {
+function MyCertificate({
+  certificate,
+  origin,
+}: {
+  certificate: ClientCertificate;
+  origin: string;
+}) {
   const fetchPdf = useServerFn(getCertificatePdf);
   const [downloading, setDownloading] = useState(false);
 

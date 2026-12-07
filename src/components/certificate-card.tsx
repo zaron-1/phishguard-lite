@@ -41,9 +41,7 @@ export function CertificateCard({
   const completionDate = isPublic
     ? certificate.completionDate
     : formatCertificateDate(certificate.completedAt);
-  const issueDate = isPublic
-    ? certificate.issueDate
-    : formatCertificateDate(certificate.issuedAt);
+  const issueDate = isPublic ? certificate.issueDate : formatCertificateDate(certificate.issuedAt);
   const timeTaken = isPublic
     ? certificate.timeTaken
     : formatTimeTaken(certificate.startedAt, certificate.completedAt, certificate.studySeconds);
@@ -65,8 +63,8 @@ export function CertificateCard({
   };
 
   return (
-    <div className={`space-y-3 ${className}`}>
-      <div className="relative overflow-hidden rounded-2xl border border-emerald-400/30 bg-[#06101f] p-5 text-slate-100 shadow-2xl shadow-emerald-950/30 sm:p-7">
+    <div className={`min-w-0 max-w-full space-y-3 ${className}`}>
+      <div className="relative min-w-0 rounded-2xl border border-emerald-400/30 bg-[#06101f] p-5 text-slate-100 shadow-2xl shadow-emerald-950/30 sm:p-7">
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0 opacity-40"
@@ -97,7 +95,7 @@ export function CertificateCard({
         )}
 
         <div className="relative">
-          <div className="absolute right-0 top-0 z-10 flex max-w-[60%] flex-wrap justify-end gap-2">
+          <div className="absolute right-0 top-0 z-10 flex max-w-[60%] min-w-0 flex-wrap justify-end gap-2">
             {isSample && <Badge className="bg-cyan-400/15 text-cyan-200">Sample</Badge>}
             {isTest && <Badge className="bg-cyan-400/15 text-cyan-200">Test</Badge>}
             <Badge
@@ -125,11 +123,11 @@ export function CertificateCard({
             <p className="mt-6 text-xs uppercase tracking-[0.2em] text-slate-400">
               This certifies that
             </p>
-            <h2 className="mt-2 break-words text-3xl font-black tracking-tight text-white sm:text-4xl">
+            <h2 className="mt-2 break-words [overflow-wrap:anywhere] text-2xl font-black tracking-tight text-white sm:text-4xl">
               {certificate.studentName}
             </h2>
             <p className="mt-4 text-xs text-slate-400">has successfully completed</p>
-            <h3 className="mt-1 text-xl font-bold text-emerald-300 sm:text-2xl">
+            <h3 className="mt-1 break-words [overflow-wrap:anywhere] text-xl font-bold text-emerald-300 sm:text-2xl">
               {certificate.courseTitle}
             </h3>
             <p className="mt-3 text-xs text-slate-400 sm:text-sm">{timeTaken}</p>
@@ -153,7 +151,7 @@ export function CertificateCard({
                 <p className="text-[9px] font-bold uppercase tracking-[0.22em] text-slate-500">
                   Certificate ID
                 </p>
-                <p className="mt-1 break-all font-mono text-[10px] leading-relaxed text-cyan-300">
+                <p className="mt-1 break-all [overflow-wrap:anywhere] font-mono text-[10px] leading-relaxed text-cyan-300">
                   {certificateId}
                 </p>
               </div>
@@ -162,7 +160,7 @@ export function CertificateCard({
                   <p className="text-[9px] font-bold uppercase tracking-[0.22em] text-slate-500">
                     Short code
                   </p>
-                  <p className="mt-1 font-mono text-sm tracking-wider text-slate-100">
+                  <p className="mt-1 break-all [overflow-wrap:anywhere] font-mono text-sm tracking-wider text-slate-100">
                     {shortCode}
                   </p>
                 </div>
@@ -174,7 +172,7 @@ export function CertificateCard({
               </div>
               <a
                 href={verificationUrl}
-                className="inline-flex max-w-[220px] items-center gap-1 break-all text-[9px] text-slate-400 hover:text-cyan-300"
+                className="inline-flex max-w-full min-w-0 items-center gap-1 break-all [overflow-wrap:anywhere] text-[9px] text-slate-400 hover:text-cyan-300"
               >
                 <ExternalLink className="h-3 w-3 shrink-0" />
                 {verificationUrl}

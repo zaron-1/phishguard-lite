@@ -179,13 +179,13 @@ function VaultPage() {
   const canSave = siteName.trim() && username.trim() && password;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      <div className="flex items-center gap-3">
-        <div className="rounded-lg bg-primary/15 p-2 text-primary">
+    <div className="mx-auto w-full max-w-4xl min-w-0 space-y-6">
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="shrink-0 rounded-lg bg-primary/15 p-2 text-primary">
           <Lock className="h-5 w-5" />
         </div>
-        <div>
-          <h1 className="text-2xl font-bold">Password Vault</h1>
+        <div className="min-w-0">
+          <h1 className="break-words text-2xl font-bold">Password Vault</h1>
           <p className="text-sm text-muted-foreground">
             Securely save, search, and manage your website logins.
           </p>
@@ -205,7 +205,7 @@ function VaultPage() {
             }}
           >
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="siteName">Website name</Label>
                 <Input
                   id="siteName"
@@ -215,7 +215,7 @@ function VaultPage() {
                   onChange={(e) => setSiteName(e.target.value)}
                 />
               </div>
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="siteUrl">Website URL</Label>
                 <Input
                   id="siteUrl"
@@ -225,7 +225,7 @@ function VaultPage() {
                   onChange={(e) => setSiteUrl(e.target.value)}
                 />
               </div>
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="username">Username / email</Label>
                 <Input
                   id="username"
@@ -235,10 +235,10 @@ function VaultPage() {
                   onChange={(e) => setUsername(e.target.value)}
                 />
               </div>
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="password">Password</Label>
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
+                <div className="flex min-w-0 gap-2">
+                  <div className="relative min-w-0 flex-1">
                     <Input
                       id="password"
                       type={showFormPw ? "text" : "password"}
@@ -352,16 +352,22 @@ function VaultPage() {
               {filtered.map((r) => {
                 const show = revealed[r.id];
                 return (
-                  <li key={r.id} className="flex items-center justify-between gap-3 py-3">
+                  <li key={r.id} className="flex min-w-0 items-center justify-between gap-3 py-3">
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium" title={r.siteName}>
+                      <p
+                        className="break-words [overflow-wrap:anywhere] text-sm font-medium"
+                        title={r.siteName}
+                      >
                         {r.siteName}
                       </p>
-                      <p className="truncate text-xs text-muted-foreground" title={r.username}>
+                      <p
+                        className="break-words [overflow-wrap:anywhere] text-xs text-muted-foreground"
+                        title={r.username}
+                      >
                         {r.username}
                       </p>
-                      <div className="mt-1 flex items-center gap-2">
-                        <code className="rounded bg-muted px-2 py-0.5 font-mono text-xs">
+                      <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
+                        <code className="min-w-0 max-w-full break-all [overflow-wrap:anywhere] rounded bg-muted px-2 py-0.5 font-mono text-xs">
                           {show ? r.password : "••••••••••"}
                         </code>
                         <button
@@ -389,6 +395,7 @@ function VaultPage() {
                     <Button
                       size="icon"
                       variant="ghost"
+                      className="shrink-0"
                       onClick={() => del.mutate(r.id)}
                       disabled={del.isPending}
                       aria-label="Delete credential"

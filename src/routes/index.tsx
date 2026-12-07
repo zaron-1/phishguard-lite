@@ -113,9 +113,9 @@ function AnalyzerPreview({ title, text }: { title: string; text: string }) {
           </span>
         </div>
 
-        <div className="mt-5 flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5">
+        <div className="mt-5 flex min-w-0 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5">
           <Globe className="h-4 w-4 shrink-0 text-cyan-300" />
-          <span className="truncate font-mono text-xs text-white/80">
+          <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] font-mono text-xs text-white/80">
             paypa1-secure-login.xyz/verify
           </span>
           <span className="ml-auto shrink-0 rounded-md bg-rose-500/20 px-2 py-1 text-[10px] font-black uppercase tracking-wide text-rose-300">
@@ -143,7 +143,7 @@ function AnalyzerPreview({ title, text }: { title: string; text: string }) {
             {SCAN_CHECKS.map(({ label, level }) => (
               <div
                 key={label}
-                className="flex items-center gap-2 text-[11px] font-medium text-white/70"
+                className="flex min-w-0 items-center gap-2 text-[11px] font-medium text-white/70"
               >
                 <span
                   className={`grid h-4 w-4 shrink-0 place-items-center rounded-full ${
@@ -158,7 +158,7 @@ function AnalyzerPreview({ title, text }: { title: string; text: string }) {
                     <X className="h-2.5 w-2.5" />
                   )}
                 </span>
-                <span className="truncate">{label}</span>
+                <span className="min-w-0 break-words [overflow-wrap:anywhere]">{label}</span>
               </div>
             ))}
           </div>

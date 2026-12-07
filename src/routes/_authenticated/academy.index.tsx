@@ -120,10 +120,10 @@ function AcademyHome() {
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
-      <header className="space-y-2">
-        <div className="flex items-center gap-2">
-          <GraduationCap className="h-6 w-6 text-primary" />
-          <h1 className="text-2xl font-bold md:text-3xl">Cyber Academy</h1>
+      <header className="min-w-0 space-y-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <GraduationCap className="h-6 w-6 shrink-0 text-primary" />
+          <h1 className="min-w-0 break-words text-2xl font-bold md:text-3xl">Cyber Academy</h1>
         </div>
         <p className="text-sm text-muted-foreground">
           {TOTAL_LESSONS} lessons across {TOTAL_COURSES} courses — from “what is a computer” to
@@ -141,8 +141,8 @@ function AcademyHome() {
           {showOnboarding ? (
             <Card className="border-primary/30">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-lg">
-                  <Compass className="h-5 w-5 text-primary" /> Build your learning plan
+                <CardTitle className="flex min-w-0 flex-wrap items-center gap-2 text-lg">
+                  <Compass className="h-5 w-5 shrink-0 text-primary" /> Build your learning plan
                 </CardTitle>
                 <CardDescription>
                   Answer three quick questions and we will recommend where to start.
@@ -278,11 +278,11 @@ function AcademyHome() {
           {data?.lastLessonId && (
             <Card className="border-primary/30 bg-primary/5">
               <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="text-xs uppercase tracking-wide text-muted-foreground">
                     Continue learning
                   </p>
-                  <p className="truncate text-sm font-medium">
+                  <p className="break-words [overflow-wrap:anywhere] text-sm font-medium">
                     {data.progress[0]?.lessonTitle || "Your last lesson"}
                   </p>
                 </div>
@@ -312,9 +312,9 @@ function AcademyHome() {
                     className={isRecommended ? "border-primary shadow-lg shadow-primary/10" : ""}
                   >
                     <CardHeader className="pb-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <CardTitle className="text-base">{path.title}</CardTitle>
-                        <div className="flex flex-wrap justify-end gap-1">
+                      <div className="flex min-w-0 items-start justify-between gap-2">
+                        <CardTitle className="min-w-0 flex-1 text-base">{path.title}</CardTitle>
+                        <div className="flex max-w-full shrink-0 flex-wrap justify-end gap-1">
                           {isRecommended && <Badge>Recommended</Badge>}
                           {isActive && <Badge variant="secondary">Active path</Badge>}
                           {isLocked && (
@@ -340,11 +340,13 @@ function AcademyHome() {
                           isLocked ? (
                             <div
                               key={course.slug}
-                              className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground"
+                              className="flex min-w-0 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground"
                             >
                               <span className="flex min-w-0 items-center gap-2">
                                 <Lock className="h-4 w-4 shrink-0" />
-                                <span className="truncate">{course.title}</span>
+                                <span className="break-words [overflow-wrap:anywhere]">
+                                  {course.title}
+                                </span>
                               </span>
                               <span className="shrink-0 text-xs">Locked</span>
                             </div>
@@ -353,11 +355,13 @@ function AcademyHome() {
                               key={course.slug}
                               to="/academy/course/$courseSlug"
                               params={{ courseSlug: course.slug }}
-                              className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted"
+                              className="flex min-w-0 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted"
                             >
                               <span className="flex min-w-0 items-center gap-2">
                                 <BookOpen className="h-4 w-4 shrink-0 text-primary" />
-                                <span className="truncate">{course.title}</span>
+                                <span className="break-words [overflow-wrap:anywhere]">
+                                  {course.title}
+                                </span>
                               </span>
                               <span className="shrink-0 text-xs text-muted-foreground">
                                 {courseLessonCount(course.slug)} lessons
@@ -396,10 +400,10 @@ function AcademyHome() {
                       key={certificate.id}
                       to="/academy/certificate/$certificateId"
                       params={{ certificateId: certificate.id }}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-emerald-500/20 bg-card p-3 text-sm hover:bg-muted"
+                      className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-emerald-500/20 bg-card p-3 text-sm hover:bg-muted"
                     >
                       <span className="min-w-0">
-                        <span className="block truncate font-medium">
+                        <span className="block break-words [overflow-wrap:anywhere] font-medium">
                           {certificate.courseTitle}
                         </span>
                         <span className="block text-xs text-muted-foreground">
@@ -426,7 +430,7 @@ function AcademyHome() {
                     key={b.lessonId}
                     to="/academy/lesson/$lessonId"
                     params={{ lessonId: b.lessonId }}
-                    className="rounded-lg border p-3 text-sm hover:bg-muted"
+                    className="min-w-0 break-words rounded-lg border p-3 text-sm hover:bg-muted [overflow-wrap:anywhere]"
                   >
                     {b.lessonTitle}
                   </Link>

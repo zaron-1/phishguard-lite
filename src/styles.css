@@ -184,24 +184,29 @@
     box-sizing: border-box;
     border-color: var(--color-border);
   }
-  html {
+  html,
+  body {
+    width: 100%;
     max-width: 100vw;
     overflow-x: hidden;
+    overscroll-behavior-x: none;
+  }
+  html {
+    min-width: 0;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
   body {
-    max-width: 100vw;
+    min-width: 0;
     background-color: var(--color-background);
     color: var(--color-foreground);
     font-family: var(--font-sans);
     font-weight: 600;
     -webkit-tap-highlight-color: transparent;
-    overflow-x: hidden;
     word-wrap: break-word;
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
     line-height: 1.5;
   }
   img,
@@ -246,6 +251,16 @@
   a {
     min-height: 48px;
     min-width: 48px;
+  }
+}
+
+/* Horizontal scrolling strips keep scrolling without visible scrollbars. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+
+  &::-webkit-scrollbar {
+    display: none;
   }
 }
 
