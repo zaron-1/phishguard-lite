@@ -15,6 +15,17 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { ThemeProvider } from "@/components/theme-provider";
 import { startSessionKeeper } from "@/lib/session";
 
+const EARLY_INSTALL_PROMPT_CAPTURE = `
+window.__deferredInstallPrompt = window.__deferredInstallPrompt || null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  window.__deferredInstallPrompt = e;
+});
+window.addEventListener('appinstalled', () => {
+  window.__deferredInstallPrompt = null;
+});
+`;
+
 function NotFoundComponent() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -130,6 +141,7 @@ function RootShell({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <head>
+        <script dangerouslySetInnerHTML={{ __html: EARLY_INSTALL_PROMPT_CAPTURE }} />
         <HeadContent />
       </head>
       <body>

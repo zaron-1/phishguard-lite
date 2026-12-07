@@ -10,6 +10,13 @@ export type BeforeInstallPromptEvent = Event & {
 
 export type PwaInstallResult = "accepted" | "dismissed" | "ios" | "unavailable" | "installed";
 
+declare global {
+  interface Window {
+    /** Saved by the early inline listener, even when it fired before React hydration. */
+    __deferredInstallPrompt?: BeforeInstallPromptEvent | null;
+  }
+}
+
 function getIsStandalone(): boolean {
   if (typeof window === "undefined") return false;
 
@@ -45,9 +52,12 @@ export function usePwaInstall() {
     const onBeforeInstallPrompt = (event: Event) => {
       // Keep Chrome/Edge's native prompt for our in-app Install button.
       event.preventDefault();
-      setDeferredPrompt(event as BeforeInstallPromptEvent);
+      const installPrompt = event as BeforeInstallPromptEvent;
+      window.__deferredInstallPrompt = installPrompt;
+      setDeferredPrompt(installPrompt);
     };
     const onAppInstalled = () => {
+      window.__deferredInstallPrompt = null;
       setAppInstalled(true);
       setDeferredPrompt(null);
       setIsStandalone(true);
@@ -58,6 +68,11 @@ export function usePwaInstall() {
 
     window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
     window.addEventListener("appinstalled", onAppInstalled);
+
+    // The early inline listener may have saved an event before React hydrated.
+    if (window.__deferredInstallPrompt) {
+      setDeferredPrompt(window.__deferredInstallPrompt);
+    }
 
     const displayMode = window.matchMedia?.("(display-mode: standalone)");
     if (displayMode?.addEventListener) {
@@ -84,14 +99,19 @@ export function usePwaInstall() {
   const promptInstall = useCallback(async (): Promise<PwaInstallResult> => {
     if (getIsStandalone() || appInstalled) return "installed";
 
-    if (!deferredPrompt) return getIsIosSafari() ? "ios" : "unavailable";
+    let savedPrompt = deferredPrompt;
+    if (typeof window !== "undefined" && "__deferredInstallPrompt" in window) {
+      savedPrompt = window.__deferredInstallPrompt ?? null;
+    }
 
-    const promptEvent = deferredPrompt;
+    if (!savedPrompt) return getIsIosSafari() ? "ios" : "unavailable";
+
     setDeferredPrompt(null);
+    if (typeof window !== "undefined") window.__deferredInstallPrompt = null;
 
     try {
-      await promptEvent.prompt();
-      const choice = await promptEvent.userChoice;
+      await savedPrompt.prompt();
+      const choice = await savedPrompt.userChoice;
       if (choice.outcome === "accepted") {
         setAppInstalled(true);
       }
